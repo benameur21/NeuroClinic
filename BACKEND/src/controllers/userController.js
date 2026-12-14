@@ -1,24 +1,47 @@
 const mongoose = require("mongoose");
-
 const User = require("../models/User");
-const Patient = require("../models/Patient");
 
-
-// Helper: Remove password before returning user data
-const formatUser = (user) => {
-    const userObject = user.toObject();
-
-    delete userObject.password;
-
-    return userObject;
-};
-
-
-// Helper: Populate patients assigned to a user
+// Helper: Populate assigned patients without exposing passwords
 const populateUser = (query) => {
     return query
         .select("-password")
         .populate("patients", "firstName lastName email phone");
+};
+
+// Helper: Check email format
+const isValidEmail = (email) => {
+    return typeof email === "string" &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+};
+
+// Helper: Handle common database errors
+const handleError = (res, error, action) => {
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            message: "Validation failed",
+            errors: Object.values(error.errors).map(
+                (item) => item.message
+            )
+        });
+    }
+
+    if (error.name === "CastError") {
+        return res.status(400).json({
+            message: "Invalid data format"
+        });
+    }
+
+    if (error.code === 11000) {
+        return res.status(409).json({
+            message: "A user with this email already exists"
+        });
+    }
+
+    console.error(`${action}:`, error);
+
+    return res.status(500).json({
+        message: `An unexpected error occurred while ${action}`
+    });
 };
 
 
@@ -35,8 +58,32 @@ const createUser = async (req, res) => {
             specialty
         } = req.body;
 
-        // Check whether email already exists
-        const existingUser = await User.findOne({ email });
+        // Check required fields
+        if (
+            !firstName?.trim() ||
+            !lastName?.trim() ||
+            !email?.trim() ||
+            !password?.trim()
+        ) {
+            return res.status(400).json({
+                message: "First name, last name, email and password are required"
+            });
+        }
+
+        // Validate email format
+        if (!isValidEmail(email)) {
+            return res.status(400).json({
+                message: "Please provide a valid email address"
+            });
+        }
+
+        // Normalize email
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check duplicate email
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
 
         if (existingUser) {
             return res.status(409).json({
@@ -44,33 +91,27 @@ const createUser = async (req, res) => {
             });
         }
 
-        // Create user
         const user = await User.create({
             firstName,
             lastName,
-            email,
+            email: normalizedEmail,
             password,
             phone,
             role,
             specialty
         });
 
-        res.status(201).json({
+        const safeUser = await populateUser(
+            User.findById(user._id)
+        );
+
+        return res.status(201).json({
             message: "User created successfully",
-            user: formatUser(user)
+            user: safeUser
         });
 
     } catch (error) {
-        if (error.code === 11000) {
-            return res.status(409).json({
-                message: "Email already exists"
-            });
-        }
-
-        res.status(500).json({
-            message: "Error creating user",
-            error: error.message
-        });
+        return handleError(res, error, "creating user");
     }
 };
 
@@ -78,20 +119,15 @@ const createUser = async (req, res) => {
 // 2. GET all users
 const getAllUsers = async (req, res) => {
     try {
-        const users = await populateUser(
-            User.find()
-        );
+        const users = await populateUser(User.find());
 
-        res.status(200).json({
+        return res.status(200).json({
             count: users.length,
             users
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving users",
-            error: error.message
-        });
+        return handleError(res, error, "retrieving users");
     }
 };
 
@@ -99,14 +135,16 @@ const getAllUsers = async (req, res) => {
 // 3. GET a user by ID
 const getUserById = async (req, res) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 message: "Invalid user ID"
             });
         }
 
         const user = await populateUser(
-            User.findById(req.params.id)
+            User.findById(id)
         );
 
         if (!user) {
@@ -115,13 +153,10 @@ const getUserById = async (req, res) => {
             });
         }
 
-        res.status(200).json(user);
+        return res.status(200).json(user);
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving user",
-            error: error.message
-        });
+        return handleError(res, error, "retrieving user");
     }
 };
 
@@ -145,20 +180,44 @@ const updateUser = async (req, res) => {
             });
         }
 
-        const {
-            firstName,
-            lastName,
-            email,
-            password,
-            phone,
-            role,
-            specialty
-        } = req.body;
+        // Only allow these fields to be updated
+        const allowedFields = [
+            "firstName",
+            "lastName",
+            "email",
+            "password",
+            "phone",
+            "role",
+            "specialty"
+        ];
 
-        // Check whether the new email belongs to another user
-        if (email !== undefined && email !== existingUser.email) {
+        const updates = {};
+
+        for (const field of allowedFields) {
+            if (req.body[field] !== undefined) {
+                updates[field] = req.body[field];
+            }
+        }
+
+        // Prevent empty updates
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                message: "No valid fields provided for update"
+            });
+        }
+
+        // Validate email if supplied
+        if (updates.email !== undefined) {
+            if (!isValidEmail(updates.email)) {
+                return res.status(400).json({
+                    message: "Please provide a valid email address"
+                });
+            }
+
+            updates.email = updates.email.trim().toLowerCase();
+
             const emailExists = await User.findOne({
-                email,
+                email: updates.email,
                 _id: { $ne: id }
             });
 
@@ -169,16 +228,18 @@ const updateUser = async (req, res) => {
             }
         }
 
-        // Build partial update
-        const updates = {};
-
-        if (firstName !== undefined) updates.firstName = firstName;
-        if (lastName !== undefined) updates.lastName = lastName;
-        if (email !== undefined) updates.email = email;
-        if (password !== undefined) updates.password = password;
-        if (phone !== undefined) updates.phone = phone;
-        if (role !== undefined) updates.role = role;
-        if (specialty !== undefined) updates.specialty = specialty;
+        // Validate password if supplied
+        if (
+            updates.password !== undefined &&
+            (
+                typeof updates.password !== "string" ||
+                !updates.password.trim()
+            )
+        ) {
+            return res.status(400).json({
+                message: "Password cannot be empty"
+            });
+        }
 
         const updatedUser = await User.findByIdAndUpdate(
             id,
@@ -187,24 +248,19 @@ const updateUser = async (req, res) => {
                 new: true,
                 runValidators: true
             }
-        ).select("-password");
+        );
 
-        res.status(200).json({
+        const safeUser = await populateUser(
+            User.findById(updatedUser._id)
+        );
+
+        return res.status(200).json({
             message: "User updated successfully",
-            user: updatedUser
+            user: safeUser
         });
 
     } catch (error) {
-        if (error.code === 11000) {
-            return res.status(409).json({
-                message: "Email already exists"
-            });
-        }
-
-        res.status(500).json({
-            message: "Error updating user",
-            error: error.message
-        });
+        return handleError(res, error, "updating user");
     }
 };
 
@@ -212,13 +268,15 @@ const updateUser = async (req, res) => {
 // 5. DELETE a user
 const deleteUser = async (req, res) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
                 message: "Invalid user ID"
             });
         }
 
-        const user = await User.findByIdAndDelete(req.params.id);
+        const user = await User.findByIdAndDelete(id);
 
         if (!user) {
             return res.status(404).json({
@@ -226,20 +284,16 @@ const deleteUser = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             message: "User deleted successfully"
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error deleting user",
-            error: error.message
-        });
+        return handleError(res, error, "deleting user");
     }
 };
 
 
-// Export controller functions
 module.exports = {
     createUser,
     getAllUsers,

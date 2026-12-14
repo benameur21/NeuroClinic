@@ -6,8 +6,17 @@ const Patient = require("../models/Patient");
 const User = require("../models/User");
 const Appointment = require("../models/Appointment");
 
+// Helper: Validate MongoDB ObjectIds
+const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
-// Helper: Populate patient, doctor and appointment information
+// Helper: Validate dates
+const isValidDate = (date) => {
+    return date !== undefined &&
+        date !== null &&
+        !Number.isNaN(new Date(date).getTime());
+};
+
+// Helper: Populate medical record information
 const populateMedicalRecord = (query) => {
     return query
         .populate("patient", "firstName lastName email phone")
@@ -15,15 +24,16 @@ const populateMedicalRecord = (query) => {
         .populate("appointment", "date startTime endTime reason status");
 };
 
-
 // Helper: Validate patient, doctor and appointment relationships
-const validateRelationships = async (patientId, doctorId, appointmentId) => {
-
-    // Check whether IDs are valid
+const validateRelationships = async (
+    patientId,
+    doctorId,
+    appointmentId
+) => {
     if (
-        !mongoose.Types.ObjectId.isValid(patientId) ||
-        !mongoose.Types.ObjectId.isValid(doctorId) ||
-        !mongoose.Types.ObjectId.isValid(appointmentId)
+        !isValidId(patientId) ||
+        !isValidId(doctorId) ||
+        !isValidId(appointmentId)
     ) {
         return {
             valid: false,
@@ -32,7 +42,6 @@ const validateRelationships = async (patientId, doctorId, appointmentId) => {
         };
     }
 
-    // Check if patient exists
     const patient = await Patient.findById(patientId);
 
     if (!patient) {
@@ -43,7 +52,6 @@ const validateRelationships = async (patientId, doctorId, appointmentId) => {
         };
     }
 
-    // Check if doctor exists and has the doctor role
     const doctor = await User.findOne({
         _id: doctorId,
         role: "doctor"
@@ -57,7 +65,6 @@ const validateRelationships = async (patientId, doctorId, appointmentId) => {
         };
     }
 
-    // Check if appointment exists and belongs to the same patient and doctor
     const appointment = await Appointment.findOne({
         _id: appointmentId,
         patient: patientId,
@@ -72,11 +79,38 @@ const validateRelationships = async (patientId, doctorId, appointmentId) => {
         };
     }
 
-    return {
-        valid: true
-    };
+    return { valid: true };
 };
 
+// Helper: Handle common errors
+const handleError = (res, error, operation) => {
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            message: "Validation failed",
+            errors: Object.values(error.errors).map(
+                (item) => item.message
+            )
+        });
+    }
+
+    if (error.name === "CastError") {
+        return res.status(400).json({
+            message: "Invalid data format"
+        });
+    }
+
+    if (error.code === 11000) {
+        return res.status(409).json({
+            message: "A conflicting record already exists"
+        });
+    }
+
+    console.error(`${operation}:`, error);
+
+    return res.status(500).json({
+        message: `Error ${operation}`
+    });
+};
 
 // 1. CREATE a medical record
 const createMedicalRecord = async (req, res) => {
@@ -93,7 +127,49 @@ const createMedicalRecord = async (req, res) => {
             followUpDate
         } = req.body;
 
-        // Validate relationships
+        // Validate required fields
+        if (
+            !patient ||
+            !doctor ||
+            !appointment ||
+            !symptoms ||
+            typeof symptoms !== "string" ||
+            !symptoms.trim() ||
+            !diagnosis ||
+            typeof diagnosis !== "string" ||
+            !diagnosis.trim() ||
+            !consultationDate
+        ) {
+            return res.status(400).json({
+                message: "Please provide all required medical record fields"
+            });
+        }
+
+        if (!isValidDate(consultationDate)) {
+            return res.status(400).json({
+                message: "Invalid consultation date"
+            });
+        }
+
+        if (
+            followUpDate !== undefined &&
+            followUpDate !== null &&
+            !isValidDate(followUpDate)
+        ) {
+            return res.status(400).json({
+                message: "Invalid follow-up date"
+            });
+        }
+
+        if (
+            followUpDate &&
+            new Date(followUpDate) < new Date(consultationDate)
+        ) {
+            return res.status(400).json({
+                message: "Follow-up date cannot be before consultation date"
+            });
+        }
+
         const validation = await validateRelationships(
             patient,
             doctor,
@@ -106,7 +182,6 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
-        // Check if the appointment already has a medical record
         const existingRecord = await MedicalRecord.findOne({
             appointment
         });
@@ -117,14 +192,13 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
-        // Create medical record
         const medicalRecord = await MedicalRecord.create({
             patient,
             doctor,
             appointment,
-            symptoms,
+            symptoms: symptoms.trim(),
             examination,
-            diagnosis,
+            diagnosis: diagnosis.trim(),
             treatmentPlan,
             consultationDate,
             followUpDate
@@ -140,13 +214,9 @@ const createMedicalRecord = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error creating medical record",
-            error: error.message
-        });
+        handleError(res, error, "creating medical record");
     }
 };
-
 
 // 2. GET all medical records
 const getAllMedicalRecords = async (req, res) => {
@@ -161,25 +231,23 @@ const getAllMedicalRecords = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving medical records",
-            error: error.message
-        });
+        handleError(res, error, "retrieving medical records");
     }
 };
-
 
 // 3. GET a medical record by ID
 const getMedicalRecordById = async (req, res) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        const { id } = req.params;
+
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid medical record ID"
             });
         }
 
         const medicalRecord = await populateMedicalRecord(
-            MedicalRecord.findById(req.params.id)
+            MedicalRecord.findById(id)
         );
 
         if (!medicalRecord) {
@@ -191,20 +259,16 @@ const getMedicalRecordById = async (req, res) => {
         res.status(200).json(medicalRecord);
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving medical record",
-            error: error.message
-        });
+        handleError(res, error, "retrieving medical record");
     }
 };
-
 
 // 4. UPDATE a medical record
 const updateMedicalRecord = async (req, res) => {
     try {
         const { id } = req.params;
 
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid medical record ID"
             });
@@ -218,24 +282,45 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
-        const {
-            patient,
-            doctor,
-            appointment,
-            symptoms,
-            examination,
-            diagnosis,
-            treatmentPlan,
-            consultationDate,
-            followUpDate
-        } = req.body;
+        const allowedFields = [
+            "patient",
+            "doctor",
+            "appointment",
+            "symptoms",
+            "examination",
+            "diagnosis",
+            "treatmentPlan",
+            "consultationDate",
+            "followUpDate"
+        ];
 
-        // Use existing references if they are not provided
-        const patientId = patient || existingRecord.patient;
-        const doctorId = doctor || existingRecord.doctor;
-        const appointmentId = appointment || existingRecord.appointment;
+        const updates = {};
 
-        // Validate relationships
+        allowedFields.forEach((field) => {
+            if (req.body[field] !== undefined) {
+                updates[field] = req.body[field];
+            }
+        });
+
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                message: "No valid fields provided for update"
+            });
+        }
+
+        // Determine resulting relationship IDs
+        const patientId = updates.patient !== undefined
+            ? updates.patient
+            : existingRecord.patient;
+
+        const doctorId = updates.doctor !== undefined
+            ? updates.doctor
+            : existingRecord.doctor;
+
+        const appointmentId = updates.appointment !== undefined
+            ? updates.appointment
+            : existingRecord.appointment;
+
         const validation = await validateRelationships(
             patientId,
             doctorId,
@@ -248,7 +333,62 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
-        // Check if another record already uses this appointment
+        // Validate resulting required text fields
+        const newSymptoms = updates.symptoms !== undefined
+            ? updates.symptoms
+            : existingRecord.symptoms;
+
+        const newDiagnosis = updates.diagnosis !== undefined
+            ? updates.diagnosis
+            : existingRecord.diagnosis;
+
+        if (
+            typeof newSymptoms !== "string" ||
+            !newSymptoms.trim() ||
+            typeof newDiagnosis !== "string" ||
+            !newDiagnosis.trim()
+        ) {
+            return res.status(400).json({
+                message: "Symptoms and diagnosis cannot be empty"
+            });
+        }
+
+        updates.symptoms = newSymptoms.trim();
+        updates.diagnosis = newDiagnosis.trim();
+
+        const consultationDate = updates.consultationDate !== undefined
+            ? updates.consultationDate
+            : existingRecord.consultationDate;
+
+        const followUpDate = updates.followUpDate !== undefined
+            ? updates.followUpDate
+            : existingRecord.followUpDate;
+
+        if (!isValidDate(consultationDate)) {
+            return res.status(400).json({
+                message: "Invalid consultation date"
+            });
+        }
+
+        if (
+            followUpDate !== undefined &&
+            followUpDate !== null &&
+            !isValidDate(followUpDate)
+        ) {
+            return res.status(400).json({
+                message: "Invalid follow-up date"
+            });
+        }
+
+        if (
+            followUpDate &&
+            new Date(followUpDate) < new Date(consultationDate)
+        ) {
+            return res.status(400).json({
+                message: "Follow-up date cannot be before consultation date"
+            });
+        }
+
         const duplicateRecord = await MedicalRecord.findOne({
             appointment: appointmentId,
             _id: { $ne: id }
@@ -262,17 +402,7 @@ const updateMedicalRecord = async (req, res) => {
 
         const updatedRecord = await MedicalRecord.findByIdAndUpdate(
             id,
-            {
-                patient: patientId,
-                doctor: doctorId,
-                appointment: appointmentId,
-                symptoms,
-                examination,
-                diagnosis,
-                treatmentPlan,
-                consultationDate,
-                followUpDate
-            },
+            { $set: updates },
             {
                 new: true,
                 runValidators: true
@@ -289,26 +419,22 @@ const updateMedicalRecord = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error updating medical record",
-            error: error.message
-        });
+        handleError(res, error, "updating medical record");
     }
 };
-
 
 // 5. DELETE a medical record
 const deleteMedicalRecord = async (req, res) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        const { id } = req.params;
+
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid medical record ID"
             });
         }
 
-        const medicalRecord = await MedicalRecord.findByIdAndDelete(
-            req.params.id
-        );
+        const medicalRecord = await MedicalRecord.findByIdAndDelete(id);
 
         if (!medicalRecord) {
             return res.status(404).json({
@@ -321,15 +447,10 @@ const deleteMedicalRecord = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error deleting medical record",
-            error: error.message
-        });
+        handleError(res, error, "deleting medical record");
     }
 };
 
-
-// Export controller functions
 module.exports = {
     createMedicalRecord,
     getAllMedicalRecords,

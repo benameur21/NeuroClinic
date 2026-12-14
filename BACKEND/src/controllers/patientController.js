@@ -1,31 +1,121 @@
+const mongoose = require("mongoose");
+
 const User = require("../models/User");
 const Patient = require("../models/Patient");
+
+// Helper: Validate MongoDB ObjectIds
+const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+// Helper: Validate patient account
+const validateAccount = async (accountId) => {
+    if (!accountId) return null;
+
+    if (!isValidId(accountId)) {
+        return "Invalid account ID";
+    }
+
+    const account = await User.findOne({
+        _id: accountId,
+        role: "patient"
+    });
+
+    if (!account) {
+        return "Patient account not found";
+    }
+
+    return null;
+};
+
+// Helper: Handle common errors
+const handleError = (res, error, operation) => {
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            message: "Validation failed",
+            errors: Object.values(error.errors).map(
+                (item) => item.message
+            )
+        });
+    }
+
+    if (error.name === "CastError") {
+        return res.status(400).json({
+            message: "Invalid data format"
+        });
+    }
+
+    if (error.code === 11000) {
+        return res.status(409).json({
+            message: "A record with this value already exists"
+        });
+    }
+
+    console.error(`${operation}:`, error);
+
+    return res.status(500).json({
+        message: `Error ${operation}`
+    });
+};
+
+// Helper: Populate patient relationships
+const populatePatient = (query) => {
+    return query
+        .populate("doctors", "firstName lastName specialty")
+        .populate("account", "firstName lastName email");
+};
+
+// Allowed patient fields
+const allowedFields = [
+    "firstName",
+    "lastName",
+    "dateOfBirth",
+    "gender",
+    "email",
+    "phone",
+    "address",
+    "account"
+];
 
 // 1. CREATE a patient
 const createPatient = async (req, res) => {
     try {
-        const patient = await Patient.create(req.body);
+        const patientData = {};
+
+        allowedFields.forEach((field) => {
+            if (req.body[field] !== undefined) {
+                patientData[field] = req.body[field];
+            }
+        });
+
+        const accountError = await validateAccount(
+            patientData.account
+        );
+
+        if (accountError) {
+            return res.status(400).json({
+                message: accountError
+            });
+        }
+
+        const patient = await Patient.create(patientData);
+
+        const populatedPatient = await populatePatient(
+            Patient.findById(patient._id)
+        );
 
         res.status(201).json({
             message: "Patient created successfully",
-            patient
+            patient: populatedPatient
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error creating patient",
-            error: error.message
-        });
+        handleError(res, error, "creating patient");
     }
 };
-
 
 // 2. GET all patients
 const getAllPatients = async (req, res) => {
     try {
-        const patients = await Patient.find()
-            .populate("doctors", "firstName lastName specialty")
-            .populate("account", "firstName lastName email");
+        const patients = await populatePatient(Patient.find());
 
         res.status(200).json({
             count: patients.length,
@@ -33,20 +123,24 @@ const getAllPatients = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving patients",
-            error: error.message
-        });
+        handleError(res, error, "retrieving patients");
     }
 };
-
 
 // 3. GET a patient by ID
 const getPatientById = async (req, res) => {
     try {
-        const patient = await Patient.findById(req.params.id)
-            .populate("doctors", "firstName lastName specialty")
-            .populate("account", "firstName lastName email");
+        const { id } = req.params;
+
+        if (!isValidId(id)) {
+            return res.status(400).json({
+                message: "Invalid patient ID"
+            });
+        }
+
+        const patient = await populatePatient(
+            Patient.findById(id)
+        );
 
         if (!patient) {
             return res.status(404).json({
@@ -57,50 +151,88 @@ const getPatientById = async (req, res) => {
         res.status(200).json(patient);
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error retrieving patient",
-            error: error.message
-        });
+        handleError(res, error, "retrieving patient");
     }
 };
-
 
 // 4. UPDATE a patient
 const updatePatient = async (req, res) => {
     try {
-        const patient = await Patient.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            {
-                new: true,
-                runValidators: true
-            }
-        );
+        const { id } = req.params;
 
-        if (!patient) {
+        if (!isValidId(id)) {
+            return res.status(400).json({
+                message: "Invalid patient ID"
+            });
+        }
+
+        const existingPatient = await Patient.findById(id);
+
+        if (!existingPatient) {
             return res.status(404).json({
                 message: "Patient not found"
             });
         }
 
+        const updates = {};
+
+        allowedFields.forEach((field) => {
+            if (req.body[field] !== undefined) {
+                updates[field] = req.body[field];
+            }
+        });
+
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                message: "No valid fields provided for update"
+            });
+        }
+
+        if (updates.account) {
+            const accountError = await validateAccount(
+                updates.account
+            );
+
+            if (accountError) {
+                return res.status(400).json({
+                    message: accountError
+                });
+            }
+        }
+
+        const updatedPatient = await populatePatient(
+            Patient.findByIdAndUpdate(
+                id,
+                { $set: updates },
+                {
+                    new: true,
+                    runValidators: true
+                }
+            )
+        );
+
         res.status(200).json({
             message: "Patient updated successfully",
-            patient
+            patient: updatedPatient
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error updating patient",
-            error: error.message
-        });
+        handleError(res, error, "updating patient");
     }
 };
-
 
 // 5. DELETE a patient
 const deletePatient = async (req, res) => {
     try {
-        const patient = await Patient.findByIdAndDelete(req.params.id);
+        const { id } = req.params;
+
+        if (!isValidId(id)) {
+            return res.status(400).json({
+                message: "Invalid patient ID"
+            });
+        }
+
+        const patient = await Patient.findByIdAndDelete(id);
 
         if (!patient) {
             return res.status(404).json({
@@ -113,15 +245,10 @@ const deletePatient = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Error deleting patient",
-            error: error.message
-        });
+        handleError(res, error, "deleting patient");
     }
 };
 
-
-// Export all controller functions
 module.exports = {
     createPatient,
     getAllPatients,
