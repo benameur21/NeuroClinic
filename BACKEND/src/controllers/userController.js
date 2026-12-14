@@ -19,6 +19,12 @@ const isValidId = (id) => {
         mongoose.Types.ObjectId.isValid(id);
 };
 
+// Helper: Compare IDs
+const sameId = (id1, id2) => {
+    return id1 && id2 &&
+        id1.toString() === id2.toString();
+};
+
 // Helper: Validate email format
 const isValidEmail = (email) => {
     return typeof email === "string" &&
@@ -97,7 +103,7 @@ const doctorHasLinkedData = async (doctor) => {
         doctor.patients.length > 0 ||
         await Patient.exists({ doctors: doctor._id });
 
-    return hasAssignedPatients;
+    return Boolean(hasAssignedPatients);
 };
 
 // 1. CREATE a user
@@ -122,10 +128,10 @@ const createUser = async (req, res) => {
             typeof email !== "string" ||
             !email.trim() ||
             typeof password !== "string" ||
-            !password.trim()
+            password.length < 8
         ) {
             return res.status(400).json({
-                message: "First name, last name, email and password are required"
+                message: "First name, last name, valid email and a password of at least 8 characters are required"
             });
         }
 
@@ -136,7 +142,7 @@ const createUser = async (req, res) => {
             });
         }
 
-        // Validate role when supplied
+        // Validate role
         if (role !== undefined && !validRoles.includes(role)) {
             return res.status(400).json({
                 message: "Invalid user role"
@@ -164,6 +170,21 @@ const createUser = async (req, res) => {
             });
         }
 
+        const finalRole = role || "patient";
+
+        // Doctors must have a specialty
+        if (
+            finalRole === "doctor" &&
+            (
+                typeof specialty !== "string" ||
+                !specialty.trim()
+            )
+        ) {
+            return res.status(400).json({
+                message: "A specialty is required for doctor accounts"
+            });
+        }
+
         const normalizedEmail = email.trim().toLowerCase();
 
         // Check duplicate email
@@ -181,9 +202,9 @@ const createUser = async (req, res) => {
             firstName: firstName.trim(),
             lastName: lastName.trim(),
             email: normalizedEmail,
-            password: password.trim(),
+            password,
             phone: phone ? phone.trim() : phone,
-            role,
+            role: finalRole,
             specialty: specialty ? specialty.trim() : specialty
         });
 
@@ -263,8 +284,7 @@ const updateUser = async (req, res) => {
             });
         }
 
-        // Only these fields can be updated here.
-        // The patients relationship has dedicated endpoints.
+        // Only these fields can be updated here
         const allowedFields = [
             "firstName",
             "lastName",
@@ -331,14 +351,12 @@ const updateUser = async (req, res) => {
         if (updates.password !== undefined) {
             if (
                 typeof updates.password !== "string" ||
-                !updates.password.trim()
+                updates.password.length < 8
             ) {
                 return res.status(400).json({
-                    message: "Password cannot be empty"
+                    message: "Password must contain at least 8 characters"
                 });
             }
-
-            updates.password = updates.password.trim();
         }
 
         // Validate optional text fields
@@ -368,12 +386,30 @@ const updateUser = async (req, res) => {
             });
         }
 
+        const resultingRole = updates.role || existingUser.role;
+        const resultingSpecialty =
+            updates.specialty !== undefined
+                ? updates.specialty
+                : existingUser.specialty;
+
+        // Doctors must have a specialty
+        if (
+            resultingRole === "doctor" &&
+            (
+                typeof resultingSpecialty !== "string" ||
+                !resultingSpecialty.trim()
+            )
+        ) {
+            return res.status(400).json({
+                message: "A specialty is required for doctor accounts"
+            });
+        }
+
         // Protect relationships when changing a user's role
         if (
             updates.role !== undefined &&
             updates.role !== existingUser.role
         ) {
-            // A doctor with linked data cannot change roles
             if (existingUser.role === "doctor") {
                 const hasLinkedData = await doctorHasLinkedData(
                     existingUser
@@ -386,8 +422,6 @@ const updateUser = async (req, res) => {
                 }
             }
 
-            // A user linked to a clinical patient record
-            // must keep the patient role
             if (updates.role !== "patient") {
                 const linkedPatient = await Patient.exists({
                     account: id
@@ -401,10 +435,10 @@ const updateUser = async (req, res) => {
             }
         }
 
-       // Apply updates to the existing document
+        // Apply updates to existing document
         Object.assign(existingUser, updates);
 
-        // Save triggers the pre-save password hashing middleware
+        // Save triggers password hashing middleware
         const updatedUser = await existingUser.save();
 
         const safeUser = await populateUser(
@@ -440,7 +474,7 @@ const deleteUser = async (req, res) => {
             });
         }
 
-        // A user linked to a patient record cannot be deleted
+        // Protect linked patient account
         const linkedPatient = await Patient.exists({
             account: id
         });
@@ -529,40 +563,43 @@ const assignPatientToDoctor = async (req, res) => {
         }
 
         const doctorHasPatient = doctor.patients.some(
-            (id) => id.toString() === patientId
+            (id) => sameId(id, patientId)
         );
 
         const patientHasDoctor = patient.doctors.some(
-            (id) => id.toString() === doctorId
+            (id) => sameId(id, doctorId)
         );
 
-        // Both sides already contain the relationship
-        if (doctorHasPatient && patientHasDoctor) {
+        // Reject inconsistent relationship state
+        if (doctorHasPatient || patientHasDoctor) {
+            if (doctorHasPatient && patientHasDoctor) {
+                return res.status(409).json({
+                    message: "This patient is already assigned to this doctor"
+                });
+            }
+
             return res.status(409).json({
-                message: "This patient is already assigned to this doctor"
+                message: "Relationship is inconsistent. Please reconcile the existing assignment before retrying."
             });
         }
 
-        // Update the doctor's side first
+        // Add relationship to doctor's side
         await User.updateOne(
             { _id: doctorId },
             { $addToSet: { patients: patientId } }
         );
 
         try {
-            // Update the patient's side
+            // Add relationship to patient's side
             await Patient.updateOne(
                 { _id: patientId },
                 { $addToSet: { doctors: doctorId } }
             );
         } catch (error) {
-            // Attempt to restore the doctor's previous state
-            if (!doctorHasPatient) {
-                await User.updateOne(
-                    { _id: doctorId },
-                    { $pull: { patients: patientId } }
-                );
-            }
+            await User.updateOne(
+                { _id: doctorId },
+                { $pull: { patients: patientId } }
+            );
 
             throw error;
         }
@@ -619,11 +656,11 @@ const removePatientFromDoctor = async (req, res) => {
         }
 
         const doctorHasPatient = doctor.patients.some(
-            (id) => id.toString() === patientId
+            (id) => sameId(id, patientId)
         );
 
         const patientHasDoctor = patient.doctors.some(
-            (id) => id.toString() === doctorId
+            (id) => sameId(id, doctorId)
         );
 
         if (!doctorHasPatient && !patientHasDoctor) {
@@ -632,20 +669,19 @@ const removePatientFromDoctor = async (req, res) => {
             });
         }
 
-        // Remove the doctor's reference first
+        // Remove from doctor's side
         await User.updateOne(
             { _id: doctorId },
             { $pull: { patients: patientId } }
         );
 
         try {
-            // Remove the patient's reference
+            // Remove from patient's side
             await Patient.updateOne(
                 { _id: patientId },
                 { $pull: { doctors: doctorId } }
             );
         } catch (error) {
-            // Attempt to restore the doctor's previous state
             if (doctorHasPatient) {
                 await User.updateOne(
                     { _id: doctorId },

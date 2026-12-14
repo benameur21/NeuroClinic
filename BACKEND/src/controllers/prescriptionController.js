@@ -1,11 +1,17 @@
-
 const mongoose = require("mongoose");
 
 const Prescription = require("../models/Prescription");
 const MedicalRecord = require("../models/MedicalRecord");
+const Patient = require("../models/Patient");
 
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+// Helper: Compare MongoDB IDs
+const sameId = (id1, id2) => {
+    return id1 && id2 &&
+        id1.toString() === id2.toString();
+};
 
 // Helper: Validate dates
 const isValidDate = (date) => {
@@ -52,7 +58,7 @@ const validateMedications = (medications) => {
     return normalizedMedications;
 };
 
-// Helper: Populate prescription and related medical record information
+// Helper: Populate prescription and medical record information
 const populatePrescription = (query) => {
     return query.populate({
         path: "medicalRecord",
@@ -99,6 +105,25 @@ const validateMedicalRecord = async (medicalRecordId) => {
         valid: true,
         medicalRecord
     };
+};
+
+// Helper: Check whether a doctor can access a medical record
+const canDoctorAccessRecord = async (medicalRecord, doctorId) => {
+    if (!sameId(medicalRecord.doctor, doctorId)) {
+        return false;
+    }
+
+    const patient = await Patient.findById(
+        medicalRecord.patient
+    );
+
+    if (!patient) {
+        return false;
+    }
+
+    return patient.doctors.some(
+        (assignedDoctorId) => sameId(assignedDoctorId, doctorId)
+    );
 };
 
 // Helper: Validate prescription issue date
@@ -193,7 +218,21 @@ const createPrescription = async (req, res) => {
             });
         }
 
-        // Use the model default when issueDate is not provided
+        // Doctors can only prescribe for their own assigned patients
+        if (req.user.role === "doctor") {
+            const authorized = await canDoctorAccessRecord(
+                validation.medicalRecord,
+                req.user._id
+            );
+
+            if (!authorized) {
+                return res.status(403).json({
+                    message: "You are not authorized to create a prescription for this medical record"
+                });
+            }
+        }
+
+        // Use current date when issueDate is not provided
         const finalIssueDate = issueDate !== undefined
             ? issueDate
             : new Date();
@@ -232,7 +271,6 @@ const createPrescription = async (req, res) => {
             issueDate: finalIssueDate
         });
 
-        // Return populated prescription
         const populatedPrescription = await populatePrescription(
             Prescription.findById(prescription._id)
         );
@@ -250,8 +288,34 @@ const createPrescription = async (req, res) => {
 // 2. GET all prescriptions
 const getAllPrescriptions = async (req, res) => {
     try {
+        let prescriptionQuery = {};
+
+        // Doctors can only retrieve prescriptions for their own
+        // medical records and assigned patients
+        if (req.user.role === "doctor") {
+            const medicalRecords = await MedicalRecord.find({
+                doctor: req.user._id
+            }).populate("patient", "doctors");
+
+            const accessibleRecordIds = medicalRecords
+                .filter((record) => {
+                    return record.patient &&
+                        record.patient.doctors.some(
+                            (doctorId) => sameId(
+                                doctorId,
+                                req.user._id
+                            )
+                        );
+                })
+                .map((record) => record._id);
+
+            prescriptionQuery.medicalRecord = {
+                $in: accessibleRecordIds
+            };
+        }
+
         const prescriptions = await populatePrescription(
-            Prescription.find()
+            Prescription.find(prescriptionQuery)
         );
 
         return res.status(200).json({
@@ -275,9 +339,7 @@ const getPrescriptionById = async (req, res) => {
             });
         }
 
-        const prescription = await populatePrescription(
-            Prescription.findById(id)
-        );
+        const prescription = await Prescription.findById(id);
 
         if (!prescription) {
             return res.status(404).json({
@@ -285,7 +347,30 @@ const getPrescriptionById = async (req, res) => {
             });
         }
 
-        return res.status(200).json(prescription);
+        // Doctors can only access prescriptions for their own records
+        if (req.user.role === "doctor") {
+            const medicalRecord = await MedicalRecord.findById(
+                prescription.medicalRecord
+            );
+
+            if (
+                !medicalRecord ||
+                !(await canDoctorAccessRecord(
+                    medicalRecord,
+                    req.user._id
+                ))
+            ) {
+                return res.status(403).json({
+                    message: "You are not authorized to access this prescription"
+                });
+            }
+        }
+
+        const populatedPrescription = await populatePrescription(
+            Prescription.findById(id)
+        );
+
+        return res.status(200).json(populatedPrescription);
 
     } catch (error) {
         return handleError(res, error, "retrieving prescription");
@@ -311,13 +396,46 @@ const updatePrescription = async (req, res) => {
             });
         }
 
-        // Only allow these fields to be updated
-        const allowedFields = [
-            "medicalRecord",
-            "medications",
-            "instructions",
-            "issueDate"
-        ];
+        // Doctors can only update prescriptions for their own records
+        if (req.user.role === "doctor") {
+            const existingRecord = await MedicalRecord.findById(
+                existingPrescription.medicalRecord
+            );
+
+            if (
+                !existingRecord ||
+                !(await canDoctorAccessRecord(
+                    existingRecord,
+                    req.user._id
+                ))
+            ) {
+                return res.status(403).json({
+                    message: "You are not authorized to update this prescription"
+                });
+            }
+
+            // Doctors cannot move prescriptions to another medical record
+            if (req.body.medicalRecord !== undefined) {
+                return res.status(403).json({
+                    message: "Doctors cannot change the medical record linked to a prescription"
+                });
+            }
+        }
+
+        // Administrators may update the medical record reference.
+        // Doctors may only update prescription content.
+        const allowedFields = req.user.role === "doctor"
+            ? [
+                "medications",
+                "instructions",
+                "issueDate"
+            ]
+            : [
+                "medicalRecord",
+                "medications",
+                "instructions",
+                "issueDate"
+            ];
 
         const updates = {};
 
@@ -383,7 +501,7 @@ const updatePrescription = async (req, res) => {
             ? updates.issueDate
             : existingPrescription.issueDate;
 
-        // Validate issue date against the resulting medical record
+        // Validate issue date against consultation date
         if (
             !validateIssueDate(
                 issueDate,
@@ -417,7 +535,6 @@ const updatePrescription = async (req, res) => {
             }
         );
 
-        // Return populated prescription
         const populatedPrescription = await populatePrescription(
             Prescription.findById(updatedPrescription._id)
         );
@@ -435,6 +552,13 @@ const updatePrescription = async (req, res) => {
 // 5. DELETE a prescription
 const deletePrescription = async (req, res) => {
     try {
+        // Only administrators can delete prescriptions
+        if (req.user.role !== "admin") {
+            return res.status(403).json({
+                message: "Only administrators can delete prescriptions"
+            });
+        }
+
         const { id } = req.params;
 
         if (!isValidId(id)) {

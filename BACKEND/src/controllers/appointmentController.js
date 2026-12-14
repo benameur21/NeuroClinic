@@ -1,11 +1,19 @@
+
 const mongoose = require("mongoose");
 
 const Appointment = require("../models/Appointment");
 const Patient = require("../models/Patient");
 const User = require("../models/User");
+const MedicalRecord = require("../models/MedicalRecord");
 
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+// Helper: Convert IDs to comparable strings
+const sameId = (id1, id2) => {
+    return id1 && id2 &&
+        id1.toString() === id2.toString();
+};
 
 // Helper: Validate appointment time format and order
 const isValidTimeRange = (startTime, endTime) => {
@@ -78,14 +86,12 @@ const findAppointmentConflict = async ({
 }) => {
     const appointmentDate = new Date(date);
 
-    // Define the beginning of the UTC calendar day
     const dayStart = new Date(Date.UTC(
         appointmentDate.getUTCFullYear(),
         appointmentDate.getUTCMonth(),
         appointmentDate.getUTCDate()
     ));
 
-    // Define the beginning of the next UTC calendar day
     const dayEnd = new Date(dayStart);
     dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
@@ -94,29 +100,56 @@ const findAppointmentConflict = async ({
             $gte: dayStart,
             $lt: dayEnd
         },
-
-        // Only active appointments block time slots
         status: {
             $in: ["pending", "confirmed"]
         },
-
-        // Check conflicts for either the doctor or patient
         $or: [
             { doctor: doctorId },
             { patient: patientId }
         ],
-
-        // Check whether the time intervals overlap
         startTime: { $lt: endTime },
         endTime: { $gt: startTime }
     };
 
-    // Exclude the current appointment during updates
     if (excludeAppointmentId) {
         query._id = { $ne: excludeAppointmentId };
     }
 
     return Appointment.findOne(query);
+};
+
+// Helper: Find the Patient profile linked to the logged-in patient account
+const getOwnPatientProfile = async (userId) => {
+    return Patient.findOne({
+        account: userId
+    });
+};
+
+// Helper: Check whether a doctor is assigned to a patient
+const isDoctorAssignedToPatient = (patient, doctorId) => {
+    return patient.doctors.some(
+        (assignedDoctorId) => sameId(assignedDoctorId, doctorId)
+    );
+};
+
+// Helper: Check appointment access
+const canAccessAppointment = (appointment, user) => {
+    if (user.role === "admin" || user.role === "receptionist") {
+        return true;
+    }
+
+    if (user.role === "doctor") {
+        return sameId(appointment.doctor, user._id);
+    }
+
+    if (user.role === "patient") {
+        return sameId(
+            appointment.patient.account,
+            user._id
+        );
+    }
+
+    return false;
 };
 
 // 1. CREATE an appointment
@@ -129,14 +162,11 @@ const createAppointment = async (req, res) => {
             startTime,
             endTime,
             reason,
-            status,
             notes
         } = req.body;
 
         // Validate required fields
         if (
-            !patient ||
-            !doctor ||
             !date ||
             !startTime ||
             !endTime ||
@@ -146,30 +176,6 @@ const createAppointment = async (req, res) => {
         ) {
             return res.status(400).json({
                 message: "Please provide all required appointment fields"
-            });
-        }
-
-        // Validate appointment status
-        const validStatuses = [
-            "pending",
-            "confirmed",
-            "completed",
-            "cancelled"
-        ];
-
-        if (
-            status !== undefined &&
-            !validStatuses.includes(status)
-        ) {
-            return res.status(400).json({
-                message: "Invalid appointment status"
-            });
-        }
-
-        // Validate IDs
-        if (!isValidId(patient) || !isValidId(doctor)) {
-            return res.status(400).json({
-                message: "Invalid patient or doctor ID"
             });
         }
 
@@ -187,8 +193,80 @@ const createAppointment = async (req, res) => {
             });
         }
 
+        let patientId;
+        let doctorId;
+
+        // PATIENT: Force the patient ID from their own account
+        if (req.user.role === "patient") {
+            const ownPatient = await getOwnPatientProfile(req.user._id);
+
+            if (!ownPatient) {
+                return res.status(404).json({
+                    message: "Your patient profile has not been created or linked yet"
+                });
+            }
+
+            patientId = ownPatient._id;
+
+            // Patients can choose only an assigned doctor
+            if (!doctor || !isValidId(doctor)) {
+                return res.status(400).json({
+                    message: "Please provide a valid doctor ID"
+                });
+            }
+
+            doctorId = doctor;
+
+            if (!isDoctorAssignedToPatient(ownPatient, doctorId)) {
+                return res.status(403).json({
+                    message: "You can only book appointments with your assigned doctors"
+                });
+            }
+        }
+
+        // DOCTOR: Force the doctor ID from their authenticated account
+        else if (req.user.role === "doctor") {
+            doctorId = req.user._id;
+
+            if (!patient || !isValidId(patient)) {
+                return res.status(400).json({
+                    message: "Please provide a valid patient ID"
+                });
+            }
+
+            patientId = patient;
+
+            const assignedPatient = await Patient.findOne({
+                _id: patientId,
+                doctors: req.user._id
+            });
+
+            if (!assignedPatient) {
+                return res.status(403).json({
+                    message: "You can only create appointments for your assigned patients"
+                });
+            }
+        }
+
+        // ADMIN / RECEPTIONIST: Use the supplied IDs
+        else {
+            if (
+                !patient ||
+                !doctor ||
+                !isValidId(patient) ||
+                !isValidId(doctor)
+            ) {
+                return res.status(400).json({
+                    message: "Invalid patient or doctor ID"
+                });
+            }
+
+            patientId = patient;
+            doctorId = doctor;
+        }
+
         // Check patient
-        const existingPatient = await Patient.findById(patient);
+        const existingPatient = await Patient.findById(patientId);
 
         if (!existingPatient) {
             return res.status(404).json({
@@ -198,7 +276,7 @@ const createAppointment = async (req, res) => {
 
         // Check doctor
         const existingDoctor = await User.findOne({
-            _id: doctor,
+            _id: doctorId,
             role: "doctor"
         });
 
@@ -208,35 +286,33 @@ const createAppointment = async (req, res) => {
             });
         }
 
-        // Determine appointment status
-        const appointmentStatus = status || "pending";
+        // Patients cannot choose their own appointment status
+        const appointmentStatus = "pending";
 
         // Prevent overlapping appointments
-        if (["pending", "confirmed"].includes(appointmentStatus)) {
-            const conflictingAppointment = await findAppointmentConflict({
-                patientId: patient,
-                doctorId: doctor,
-                date,
-                startTime,
-                endTime
-            });
+        const conflictingAppointment = await findAppointmentConflict({
+            patientId,
+            doctorId,
+            date,
+            startTime,
+            endTime
+        });
 
-            if (conflictingAppointment) {
-                return res.status(409).json({
-                    message: "This appointment conflicts with an existing appointment for the doctor or patient"
-                });
-            }
+        if (conflictingAppointment) {
+            return res.status(409).json({
+                message: "This appointment conflicts with an existing appointment for the doctor or patient"
+            });
         }
 
         // Create appointment
         const appointment = await Appointment.create({
-            patient,
-            doctor,
+            patient: patientId,
+            doctor: doctorId,
             date,
             startTime,
             endTime,
             reason: reason.trim(),
-            status,
+            status: appointmentStatus,
             notes
         });
 
@@ -257,8 +333,29 @@ const createAppointment = async (req, res) => {
 // 2. GET all appointments
 const getAllAppointments = async (req, res) => {
     try {
+        let appointmentQuery = {};
+
+        // Doctors see only their own appointments
+        if (req.user.role === "doctor") {
+            appointmentQuery.doctor = req.user._id;
+        }
+
+        // Patients see only appointments linked to their Patient profile
+        else if (req.user.role === "patient") {
+            const ownPatient = await getOwnPatientProfile(req.user._id);
+
+            if (!ownPatient) {
+                return res.status(404).json({
+                    message: "Your patient profile has not been created or linked yet"
+                });
+            }
+
+            appointmentQuery.patient = ownPatient._id;
+        }
+
+        // Admins and receptionists can see all appointments
         const appointments = await populateAppointment(
-            Appointment.find()
+            Appointment.find(appointmentQuery)
         );
 
         return res.status(200).json({
@@ -282,13 +379,21 @@ const getAppointmentById = async (req, res) => {
             });
         }
 
-        const appointment = await populateAppointment(
-            Appointment.findById(id)
-        );
+        // Retrieve the appointment with its patient populated
+        const appointment = await Appointment.findById(id)
+            .populate("patient", "firstName lastName email phone account")
+            .populate("doctor", "firstName lastName email specialty");
 
         if (!appointment) {
             return res.status(404).json({
                 message: "Appointment not found"
+            });
+        }
+
+        // Enforce ownership
+        if (!canAccessAppointment(appointment, req.user)) {
+            return res.status(403).json({
+                message: "You are not authorized to access this appointment"
             });
         }
 
@@ -318,7 +423,24 @@ const updateAppointment = async (req, res) => {
             });
         }
 
-        const body = req.body;
+        // Doctors can only update their own appointments
+        if (
+            req.user.role === "doctor" &&
+            !sameId(existingAppointment.doctor, req.user._id)
+        ) {
+            return res.status(403).json({
+                message: "You are not authorized to update this appointment"
+            });
+        }
+
+        // Only admins, receptionists, and assigned doctors can update
+        if (
+            !["admin", "receptionist", "doctor"].includes(req.user.role)
+        ) {
+            return res.status(403).json({
+                message: "You are not authorized to update appointments"
+            });
+        }
 
         const allowedFields = [
             "patient",
@@ -334,36 +456,33 @@ const updateAppointment = async (req, res) => {
         const updates = {};
 
         allowedFields.forEach((field) => {
-            if (body[field] !== undefined) {
-                updates[field] = body[field];
+            if (req.body[field] !== undefined) {
+                updates[field] = req.body[field];
             }
         });
 
-        // Prevent empty updates
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({
                 message: "No valid fields provided for update"
             });
         }
 
-        // Validate appointment status if supplied
-        const validStatuses = [
-            "pending",
-            "confirmed",
-            "completed",
-            "cancelled"
-        ];
+        // Doctors can only change status and notes
+        if (req.user.role === "doctor") {
+            const doctorAllowedFields = ["status", "notes"];
 
-        if (
-            updates.status !== undefined &&
-            !validStatuses.includes(updates.status)
-        ) {
-            return res.status(400).json({
-                message: "Invalid appointment status"
-            });
+            const forbiddenFields = Object.keys(updates).filter(
+                (field) => !doctorAllowedFields.includes(field)
+            );
+
+            if (forbiddenFields.length > 0) {
+                return res.status(403).json({
+                    message: "Doctors can only update appointment status and notes"
+                });
+            }
         }
 
-        // Determine the resulting values
+        // Determine resulting values
         const patientId = updates.patient !== undefined
             ? updates.patient
             : existingAppointment.patient;
@@ -447,21 +566,38 @@ const updateAppointment = async (req, res) => {
 
         updates.reason = newReason.trim();
 
-        // Protect appointments linked to medical records
-        const MedicalRecord = require("../models/MedicalRecord");
+        // Validate appointment status
+        const validStatuses = [
+            "pending",
+            "confirmed",
+            "completed",
+            "cancelled"
+        ];
 
+        if (
+            updates.status !== undefined &&
+            !validStatuses.includes(updates.status)
+        ) {
+            return res.status(400).json({
+                message: "Invalid appointment status"
+            });
+        }
+
+        // Prevent changing scheduling details after a medical record exists
         const existingMedicalRecord = await MedicalRecord.exists({
             appointment: id
         });
 
         if (existingMedicalRecord) {
-            const patientChanged =
-                patientId.toString() !==
-                existingAppointment.patient.toString();
+            const patientChanged = !sameId(
+                patientId,
+                existingAppointment.patient
+            );
 
-            const doctorChanged =
-                doctorId.toString() !==
-                existingAppointment.doctor.toString();
+            const doctorChanged = !sameId(
+                doctorId,
+                existingAppointment.doctor
+            );
 
             const dateChanged =
                 new Date(appointmentDate).getTime() !==
@@ -481,17 +617,17 @@ const updateAppointment = async (req, res) => {
                 endTimeChanged
             ) {
                 return res.status(409).json({
-                    message: "Cannot change the scheduling details of an appointment that has a medical record"
+                    message: "Cannot change scheduling details of an appointment that has a medical record"
                 });
             }
         }
 
-        // Determine the resulting appointment status
+        // Determine resulting status
         const newStatus = updates.status !== undefined
             ? updates.status
             : existingAppointment.status;
 
-        // Prevent overlapping appointments
+        // Check scheduling conflicts
         if (["pending", "confirmed"].includes(newStatus)) {
             const conflictingAppointment = await findAppointmentConflict({
                 patientId,
@@ -544,7 +680,6 @@ const deleteAppointment = async (req, res) => {
             });
         }
 
-        // Check whether the appointment exists
         const appointment = await Appointment.findById(id);
 
         if (!appointment) {
@@ -554,8 +689,6 @@ const deleteAppointment = async (req, res) => {
         }
 
         // Check whether a medical record references this appointment
-        const MedicalRecord = require("../models/MedicalRecord");
-
         const existingMedicalRecord = await MedicalRecord.exists({
             appointment: id
         });
@@ -566,7 +699,6 @@ const deleteAppointment = async (req, res) => {
             });
         }
 
-        // Delete appointment
         await Appointment.findByIdAndDelete(id);
 
         return res.status(200).json({

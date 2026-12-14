@@ -1,4 +1,4 @@
-const bcrypt = require("bcryptjs");
+
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
@@ -19,6 +19,12 @@ const handleError = (res, error, action) => {
         });
     }
 
+    if (error.name === "CastError") {
+        return res.status(400).json({
+            message: "Invalid data format"
+        });
+    }
+
     if (error.code === 11000) {
         return res.status(409).json({
             message: "An account with this email already exists"
@@ -32,16 +38,43 @@ const handleError = (res, error, action) => {
     });
 };
 
+// Helper: Generate JWT
+const generateToken = (user) => {
+    if (!process.env.JWT_SECRET) {
+        throw new Error("JWT_SECRET is not configured");
+    }
+
+    return jwt.sign(
+        {
+            userId: user._id,
+            role: user.role
+        },
+        process.env.JWT_SECRET,
+        {
+            expiresIn: "1d"
+        }
+    );
+};
+
 // 1. REGISTER a patient
 const register = async (req, res) => {
     try {
+        // Check authentication configuration before creating an account
+        if (!process.env.JWT_SECRET) {
+            console.error("JWT_SECRET is not configured");
+
+            return res.status(500).json({
+                message: "Authentication service is not configured"
+            });
+        }
+
         const {
             firstName,
             lastName,
             email,
             password,
             phone
-        } = req.body;
+        } = req.body || {};
 
         // Validate required fields
         if (
@@ -52,7 +85,7 @@ const register = async (req, res) => {
             typeof email !== "string" ||
             !email.trim() ||
             typeof password !== "string" ||
-            !password
+            !password.trim()
         ) {
             return res.status(400).json({
                 message: "First name, last name, email and password are required"
@@ -97,8 +130,7 @@ const register = async (req, res) => {
             });
         }
 
-        // Public registration is restricted to patient accounts.
-        // Other roles must be created through authorized administration.
+        // Public registration is restricted to patient accounts
         const user = await User.create({
             firstName: firstName.trim(),
             lastName: lastName.trim(),
@@ -108,21 +140,8 @@ const register = async (req, res) => {
             role: "patient"
         });
 
-        // Generate JWT
-        if (!process.env.JWT_SECRET) {
-            throw new Error("JWT_SECRET is not configured");
-        }
-
-        const token = jwt.sign(
-            {
-                userId: user._id,
-                role: user.role
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: "1d"
-            }
-        );
+        // Password is hashed by the User model pre-save middleware
+        const token = generateToken(user);
 
         // Exclude password from response
         const safeUser = await User.findById(user._id)
@@ -142,7 +161,16 @@ const register = async (req, res) => {
 // 2. LOGIN
 const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        // Check authentication configuration
+        if (!process.env.JWT_SECRET) {
+            console.error("JWT_SECRET is not configured");
+
+            return res.status(500).json({
+                message: "Authentication service is not configured"
+            });
+        }
+
+        const { email, password } = req.body || {};
 
         // Validate required fields
         if (
@@ -168,15 +196,14 @@ const login = async (req, res) => {
             email: email.trim().toLowerCase()
         });
 
-        // Use a generic message to avoid revealing whether
-        // an email address has an account.
+        // Generic error avoids revealing whether an account exists
         if (!user) {
             return res.status(401).json({
                 message: "Invalid email or password"
             });
         }
 
-        // Compare entered password with its stored hash
+        // Compare entered password with stored hash
         const isPasswordValid = await user.comparePassword(password);
 
         if (!isPasswordValid) {
@@ -185,21 +212,8 @@ const login = async (req, res) => {
             });
         }
 
-        if (!process.env.JWT_SECRET) {
-            throw new Error("JWT_SECRET is not configured");
-        }
-
         // Generate JWT
-        const token = jwt.sign(
-            {
-                userId: user._id,
-                role: user.role
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: "1d"
-            }
-        );
+        const token = generateToken(user);
 
         // Exclude password from response
         const safeUser = await User.findById(user._id)

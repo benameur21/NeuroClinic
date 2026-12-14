@@ -11,8 +11,11 @@ const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Helper: Validate patient account
 const validateAccount = async (accountId, excludePatientId = null) => {
-    // Account is optional
-    if (accountId === null || accountId === undefined || accountId === "") {
+    if (
+        accountId === null ||
+        accountId === undefined ||
+        accountId === ""
+    ) {
         return null;
     }
 
@@ -23,7 +26,6 @@ const validateAccount = async (accountId, excludePatientId = null) => {
         };
     }
 
-    // Check that the account exists and belongs to a patient
     const account = await User.findOne({
         _id: accountId,
         role: "patient"
@@ -36,7 +38,6 @@ const validateAccount = async (accountId, excludePatientId = null) => {
         };
     }
 
-    // Prevent one account from being linked to multiple patient records
     const accountQuery = {
         account: accountId
     };
@@ -106,6 +107,28 @@ const allowedFields = [
     "account"
 ];
 
+// Helper: Check whether the current user can access a patient
+const canAccessPatient = (patient, user) => {
+    if (user.role === "admin" || user.role === "receptionist") {
+        return true;
+    }
+
+    if (user.role === "doctor") {
+        return patient.doctors.some(
+            (doctorId) => doctorId.toString() === user._id.toString()
+        );
+    }
+
+    if (user.role === "patient") {
+        return (
+            patient.account &&
+            patient.account.toString() === user._id.toString()
+        );
+    }
+
+    return false;
+};
+
 // 1. CREATE a patient
 const createPatient = async (req, res) => {
     try {
@@ -118,6 +141,16 @@ const createPatient = async (req, res) => {
             }
         });
 
+        // Only admins can link a User account to a Patient record
+        if (
+            req.body.account !== undefined &&
+            req.user.role !== "admin"
+        ) {
+            return res.status(403).json({
+                message: "Only administrators can link patient accounts"
+            });
+        }
+
         // Validate optional patient account
         const accountError = await validateAccount(
             patientData.account
@@ -129,10 +162,8 @@ const createPatient = async (req, res) => {
             });
         }
 
-        // Create patient
         const patient = await Patient.create(patientData);
 
-        // Return populated patient
         const populatedPatient = await populatePatient(
             Patient.findById(patient._id)
         );
@@ -150,8 +181,16 @@ const createPatient = async (req, res) => {
 // 2. GET all patients
 const getAllPatients = async (req, res) => {
     try {
+        let patientQuery = {};
+
+        // Doctors can only see their assigned patients
+        if (req.user.role === "doctor") {
+            patientQuery.doctors = req.user._id;
+        }
+
+        // Admins and receptionists can see all patients
         const patients = await populatePatient(
-            Patient.find()
+            Patient.find(patientQuery)
         );
 
         return res.status(200).json({
@@ -175,9 +214,7 @@ const getPatientById = async (req, res) => {
             });
         }
 
-        const patient = await populatePatient(
-            Patient.findById(id)
-        );
+        const patient = await Patient.findById(id);
 
         if (!patient) {
             return res.status(404).json({
@@ -185,7 +222,18 @@ const getPatientById = async (req, res) => {
             });
         }
 
-        return res.status(200).json(patient);
+        // Enforce patient/doctor ownership
+        if (!canAccessPatient(patient, req.user)) {
+            return res.status(403).json({
+                message: "You are not authorized to access this patient"
+            });
+        }
+
+        const populatedPatient = await populatePatient(
+            Patient.findById(id)
+        );
+
+        return res.status(200).json(populatedPatient);
 
     } catch (error) {
         return handleError(res, error, "retrieving patient");
@@ -203,7 +251,6 @@ const updatePatient = async (req, res) => {
             });
         }
 
-        // Check whether patient exists
         const existingPatient = await Patient.findById(id);
 
         if (!existingPatient) {
@@ -212,7 +259,13 @@ const updatePatient = async (req, res) => {
             });
         }
 
-        // Only accept permitted fields
+        // Only admins and receptionists can update patient information
+        if (!["admin", "receptionist"].includes(req.user.role)) {
+            return res.status(403).json({
+                message: "You are not authorized to update patient information"
+            });
+        }
+
         const updates = {};
 
         allowedFields.forEach((field) => {
@@ -227,9 +280,22 @@ const updatePatient = async (req, res) => {
             });
         }
 
-        // Validate account only when the account field is being updated
-        // Passing null allows the account to be unlinked
-        if (updates.account !== undefined && updates.account !== null) {
+        // Only admins can modify account relationships
+        if (
+            updates.account !== undefined &&
+            req.user.role !== "admin"
+        ) {
+            return res.status(403).json({
+                message: "Only administrators can modify patient account links"
+            });
+        }
+
+        // Validate account only when it is being updated
+        if (
+            updates.account !== undefined &&
+            updates.account !== null &&
+            updates.account !== ""
+        ) {
             const accountError = await validateAccount(
                 updates.account,
                 id
@@ -242,7 +308,6 @@ const updatePatient = async (req, res) => {
             }
         }
 
-        // Update patient
         const updatedPatient = await populatePatient(
             Patient.findByIdAndUpdate(
                 id,
@@ -275,7 +340,6 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        // Check whether patient exists
         const patient = await Patient.findById(id);
 
         if (!patient) {
@@ -306,7 +370,7 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        // Remove the patient from all assigned doctors
+        // Remove patient from all assigned doctors
         await User.updateMany(
             { patients: id },
             { $pull: { patients: id } }

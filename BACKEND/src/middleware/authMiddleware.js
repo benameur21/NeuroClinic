@@ -1,10 +1,11 @@
+
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const User = require("../models/User");
 
 // 1. VERIFY JWT TOKEN
 const protect = async (req, res, next) => {
     try {
-        // Check Authorization header
         const authHeader = req.headers.authorization;
 
         if (
@@ -16,8 +17,13 @@ const protect = async (req, res, next) => {
             });
         }
 
-        // Extract token
         const token = authHeader.split(" ")[1];
+
+        if (!token) {
+            return res.status(401).json({
+                message: "Access denied. No token provided."
+            });
+        }
 
         if (!process.env.JWT_SECRET) {
             return res.status(500).json({
@@ -25,13 +31,20 @@ const protect = async (req, res, next) => {
             });
         }
 
-        // Verify token
         const decoded = jwt.verify(
             token,
             process.env.JWT_SECRET
         );
 
-        // Find authenticated user
+        if (
+            !decoded.userId ||
+            !mongoose.Types.ObjectId.isValid(decoded.userId)
+        ) {
+            return res.status(401).json({
+                message: "Invalid authentication token"
+            });
+        }
+
         const user = await User.findById(decoded.userId)
             .select("-password");
 
@@ -41,7 +54,6 @@ const protect = async (req, res, next) => {
             });
         }
 
-        // Attach user to request
         req.user = user;
 
         next();
@@ -68,7 +80,6 @@ const protect = async (req, res, next) => {
 // 2. AUTHORIZE USER ROLES
 const authorizeRoles = (...roles) => {
     return (req, res, next) => {
-
         if (!req.user) {
             return res.status(401).json({
                 message: "Authentication required"

@@ -10,6 +10,12 @@ const Prescription = require("../models/Prescription");
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
+// Helper: Compare MongoDB IDs
+const sameId = (id1, id2) => {
+    return id1 && id2 &&
+        id1.toString() === id2.toString();
+};
+
 // Helper: Validate dates
 const isValidDate = (date) => {
     return (
@@ -82,7 +88,34 @@ const validateRelationships = async (
         };
     }
 
-    return { valid: true };
+    return {
+        valid: true,
+        patient,
+        doctor,
+        appointment
+    };
+};
+
+// Helper: Check whether a doctor is assigned to a patient
+const isDoctorAssignedToPatient = (patient, doctorId) => {
+    return patient.doctors.some(
+        (assignedDoctorId) => sameId(assignedDoctorId, doctorId)
+    );
+};
+
+// Helper: Check whether a doctor owns a medical record
+const canDoctorAccessRecord = async (record, doctorId) => {
+    if (!sameId(record.doctor, doctorId)) {
+        return false;
+    }
+
+    const patient = await Patient.findById(record.patient);
+
+    if (!patient) {
+        return false;
+    }
+
+    return isDoctorAssignedToPatient(patient, doctorId);
 };
 
 // Helper: Validate optional text fields
@@ -146,7 +179,6 @@ const createMedicalRecord = async (req, res) => {
         // Validate required fields
         if (
             !patient ||
-            !doctor ||
             !appointment ||
             typeof symptoms !== "string" ||
             !symptoms.trim() ||
@@ -203,10 +235,25 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
+        let doctorId;
+
+        // Doctors cannot create records under another doctor's identity
+        if (req.user.role === "doctor") {
+            doctorId = req.user._id;
+        } else {
+            if (!doctor) {
+                return res.status(400).json({
+                    message: "Please provide a doctor ID"
+                });
+            }
+
+            doctorId = doctor;
+        }
+
         // Validate patient, doctor and appointment relationships
         const validation = await validateRelationships(
             patient,
-            doctor,
+            doctorId,
             appointment
         );
 
@@ -214,6 +261,20 @@ const createMedicalRecord = async (req, res) => {
             return res.status(validation.status).json({
                 message: validation.message
             });
+        }
+
+        // Doctors can only create records for assigned patients
+        if (req.user.role === "doctor") {
+            if (
+                !isDoctorAssignedToPatient(
+                    validation.patient,
+                    req.user._id
+                )
+            ) {
+                return res.status(403).json({
+                    message: "You can only create medical records for your assigned patients"
+                });
+            }
         }
 
         // Prevent duplicate medical records for the same appointment
@@ -230,7 +291,7 @@ const createMedicalRecord = async (req, res) => {
         // Create medical record
         const medicalRecord = await MedicalRecord.create({
             patient,
-            doctor,
+            doctor: doctorId,
             appointment,
             symptoms: symptoms.trim(),
             examination:
@@ -246,7 +307,6 @@ const createMedicalRecord = async (req, res) => {
             followUpDate
         });
 
-        // Return populated medical record
         const populatedRecord = await populateMedicalRecord(
             MedicalRecord.findById(medicalRecord._id)
         );
@@ -264,8 +324,15 @@ const createMedicalRecord = async (req, res) => {
 // 2. GET all medical records
 const getAllMedicalRecords = async (req, res) => {
     try {
+        let recordQuery = {};
+
+        // Doctors can only retrieve their own medical records
+        if (req.user.role === "doctor") {
+            recordQuery.doctor = req.user._id;
+        }
+
         const medicalRecords = await populateMedicalRecord(
-            MedicalRecord.find()
+            MedicalRecord.find(recordQuery)
         );
 
         return res.status(200).json({
@@ -289,9 +356,7 @@ const getMedicalRecordById = async (req, res) => {
             });
         }
 
-        const medicalRecord = await populateMedicalRecord(
-            MedicalRecord.findById(id)
-        );
+        const medicalRecord = await MedicalRecord.findById(id);
 
         if (!medicalRecord) {
             return res.status(404).json({
@@ -299,7 +364,25 @@ const getMedicalRecordById = async (req, res) => {
             });
         }
 
-        return res.status(200).json(medicalRecord);
+        // Doctors can only access their own records
+        if (req.user.role === "doctor") {
+            const authorized = await canDoctorAccessRecord(
+                medicalRecord,
+                req.user._id
+            );
+
+            if (!authorized) {
+                return res.status(403).json({
+                    message: "You are not authorized to access this medical record"
+                });
+            }
+        }
+
+        const populatedRecord = await populateMedicalRecord(
+            MedicalRecord.findById(id)
+        );
+
+        return res.status(200).json(populatedRecord);
 
     } catch (error) {
         return handleError(res, error, "retrieving medical record");
@@ -325,8 +408,22 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
-        // Only allow these fields to be updated
-        const allowedFields = [
+        // Doctors can only update records they own
+        if (req.user.role === "doctor") {
+            const authorized = await canDoctorAccessRecord(
+                existingRecord,
+                req.user._id
+            );
+
+            if (!authorized) {
+                return res.status(403).json({
+                    message: "You are not authorized to update this medical record"
+                });
+            }
+        }
+
+        // Allowed fields for administrators
+        const adminAllowedFields = [
             "patient",
             "doctor",
             "appointment",
@@ -337,6 +434,20 @@ const updateMedicalRecord = async (req, res) => {
             "consultationDate",
             "followUpDate"
         ];
+
+        // Doctors cannot change record ownership or appointment links
+        const doctorAllowedFields = [
+            "symptoms",
+            "examination",
+            "diagnosis",
+            "treatmentPlan",
+            "consultationDate",
+            "followUpDate"
+        ];
+
+        const allowedFields = req.user.role === "doctor"
+            ? doctorAllowedFields
+            : adminAllowedFields;
 
         const updates = {};
 
@@ -365,7 +476,7 @@ const updateMedicalRecord = async (req, res) => {
             ? updates.appointment
             : existingRecord.appointment;
 
-        // Validate all resulting relationships
+        // Validate resulting relationships
         const validation = await validateRelationships(
             patientId,
             doctorId,
@@ -465,19 +576,21 @@ const updateMedicalRecord = async (req, res) => {
             medicalRecord: id
         });
 
-        // Protect medical record relationships once a prescription exists
         if (existingPrescription) {
-            const patientChanged =
-                patientId.toString() !==
-                existingRecord.patient.toString();
+            const patientChanged = !sameId(
+                patientId,
+                existingRecord.patient
+            );
 
-            const doctorChanged =
-                doctorId.toString() !==
-                existingRecord.doctor.toString();
+            const doctorChanged = !sameId(
+                doctorId,
+                existingRecord.doctor
+            );
 
-            const appointmentChanged =
-                appointmentId.toString() !==
-                existingRecord.appointment.toString();
+            const appointmentChanged = !sameId(
+                appointmentId,
+                existingRecord.appointment
+            );
 
             if (
                 patientChanged ||
@@ -490,7 +603,7 @@ const updateMedicalRecord = async (req, res) => {
             }
         }
 
-        // Prevent duplicate medical records for the same appointment
+        // Prevent duplicate records for the same appointment
         const duplicateRecord = await MedicalRecord.findOne({
             appointment: appointmentId,
             _id: { $ne: id }
@@ -512,7 +625,6 @@ const updateMedicalRecord = async (req, res) => {
             }
         );
 
-        // Return populated medical record
         const populatedRecord = await populateMedicalRecord(
             MedicalRecord.findById(updatedRecord._id)
         );
@@ -538,7 +650,6 @@ const deleteMedicalRecord = async (req, res) => {
             });
         }
 
-        // Check whether the medical record exists
         const medicalRecord = await MedicalRecord.findById(id);
 
         if (!medicalRecord) {
