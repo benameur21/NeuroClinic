@@ -362,7 +362,8 @@ const updateAppointment = async (req, res) => {
     }
 };
 
-// 5. DELETE an appointment
+
+ // 5. DELETE an appointment
 const deleteAppointment = async (req, res) => {
     try {
         const { id } = req.params;
@@ -373,7 +374,8 @@ const deleteAppointment = async (req, res) => {
             });
         }
 
-        const appointment = await Appointment.findByIdAndDelete(id);
+        // Check whether the appointment exists
+        const appointment = await Appointment.findById(id);
 
         if (!appointment) {
             return res.status(404).json({
@@ -381,14 +383,31 @@ const deleteAppointment = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        // Check whether a medical record references this appointment
+        const MedicalRecord = require("../models/MedicalRecord");
+
+        const existingMedicalRecord = await MedicalRecord.exists({
+            appointment: id
+        });
+
+        if (existingMedicalRecord) {
+            return res.status(409).json({
+                message: "Cannot delete this appointment because it has a medical record"
+            });
+        }
+
+        // Delete the appointment
+        await Appointment.findByIdAndDelete(id);
+
+        return res.status(200).json({
             message: "Appointment deleted successfully"
         });
 
     } catch (error) {
-        handleError(res, error, "deleting appointment");
+        return handleError(res, error, "deleting appointment");
     }
 };
+
 
 module.exports = {
     createAppointment,

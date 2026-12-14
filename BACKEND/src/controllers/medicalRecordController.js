@@ -423,7 +423,8 @@ const updateMedicalRecord = async (req, res) => {
     }
 };
 
-// 5. DELETE a medical record
+
+ // 5. DELETE a medical record
 const deleteMedicalRecord = async (req, res) => {
     try {
         const { id } = req.params;
@@ -434,7 +435,8 @@ const deleteMedicalRecord = async (req, res) => {
             });
         }
 
-        const medicalRecord = await MedicalRecord.findByIdAndDelete(id);
+        // Check whether the medical record exists
+        const medicalRecord = await MedicalRecord.findById(id);
 
         if (!medicalRecord) {
             return res.status(404).json({
@@ -442,14 +444,31 @@ const deleteMedicalRecord = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        // Check whether a prescription references this medical record
+        const Prescription = require("../models/Prescription");
+
+        const existingPrescription = await Prescription.exists({
+            medicalRecord: id
+        });
+
+        if (existingPrescription) {
+            return res.status(409).json({
+                message: "Cannot delete this medical record because it has a prescription"
+            });
+        }
+
+        // Delete the medical record
+        await MedicalRecord.findByIdAndDelete(id);
+
+        return res.status(200).json({
             message: "Medical record deleted successfully"
         });
 
     } catch (error) {
-        handleError(res, error, "deleting medical record");
+        return handleError(res, error, "deleting medical record");
     }
 };
+
 
 module.exports = {
     createMedicalRecord,

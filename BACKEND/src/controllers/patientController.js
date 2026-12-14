@@ -221,6 +221,7 @@ const updatePatient = async (req, res) => {
     }
 };
 
+
 // 5. DELETE a patient
 const deletePatient = async (req, res) => {
     try {
@@ -232,7 +233,7 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        const patient = await Patient.findByIdAndDelete(id);
+        const patient = await Patient.findById(id);
 
         if (!patient) {
             return res.status(404).json({
@@ -240,14 +241,50 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        // Check whether the patient has appointments
+        const Appointment = require("../models/Appointment");
+
+        const existingAppointments = await Appointment.exists({
+            patient: id
+        });
+
+        if (existingAppointments) {
+            return res.status(409).json({
+                message: "Cannot delete this patient because they have appointments"
+            });
+        }
+
+        // Check whether the patient has medical records
+        const MedicalRecord = require("../models/MedicalRecord");
+
+        const existingMedicalRecords = await MedicalRecord.exists({
+            patient: id
+        });
+
+        if (existingMedicalRecords) {
+            return res.status(409).json({
+                message: "Cannot delete this patient because they have medical records"
+            });
+        }
+
+        // Remove the patient from all assigned doctors
+        await User.updateMany(
+            { patients: id },
+            { $pull: { patients: id } }
+        );
+
+        // Delete the patient
+        await Patient.findByIdAndDelete(id);
+
+        return res.status(200).json({
             message: "Patient deleted successfully"
         });
 
     } catch (error) {
-        handleError(res, error, "deleting patient");
+        return handleError(res, error, "deleting patient");
     }
 };
+
 
 module.exports = {
     createPatient,
