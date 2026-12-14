@@ -1,3 +1,4 @@
+
 const express = require("express");
 
 const router = express.Router();
@@ -10,19 +11,47 @@ const {
     deletePrescription
 } = require("../controllers/prescriptionController");
 
+const {
+    protect,
+    authorizeRoles
+} = require("../middleware/authMiddleware");
+
+// All prescription routes require authentication
+router.use(protect);
+
 // CREATE a prescription
-router.post("/", createPrescription);
+router.post(
+    "/",
+    authorizeRoles("admin", "doctor"),
+    createPrescription
+);
 
 // GET all prescriptions
-router.get("/", getAllPrescriptions);
+router.get(
+    "/",
+    authorizeRoles("admin", "doctor"),
+    getAllPrescriptions
+);
 
 // GET a prescription by ID
-router.get("/:id", getPrescriptionById);
+router.get(
+    "/:id",
+    authorizeRoles("admin", "doctor"),
+    getPrescriptionById
+);
 
 // UPDATE a prescription
-router.put("/:id", updatePrescription);
+router.put(
+    "/:id",
+    authorizeRoles("admin", "doctor"),
+    updatePrescription
+);
 
 // DELETE a prescription
-router.delete("/:id", deletePrescription);
+router.delete(
+    "/:id",
+    authorizeRoles("admin"),
+    deletePrescription
+);
 
 module.exports = router;

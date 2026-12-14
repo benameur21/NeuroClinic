@@ -10,19 +10,47 @@ const {
     deletePatient
 } = require("../controllers/patientController");
 
+const {
+    protect,
+    authorizeRoles
+} = require("../middleware/authMiddleware");
+
+// All patient routes require authentication
+router.use(protect);
+
 // CREATE a patient
-router.post("/", createPatient);
+router.post(
+    "/",
+    authorizeRoles("admin", "receptionist"),
+    createPatient
+);
 
 // GET all patients
-router.get("/", getAllPatients);
+router.get(
+    "/",
+    authorizeRoles("admin", "doctor", "receptionist"),
+    getAllPatients
+);
 
 // GET a patient by ID
-router.get("/:id", getPatientById);
+router.get(
+    "/:id",
+    authorizeRoles("admin", "doctor", "receptionist"),
+    getPatientById
+);
 
 // UPDATE a patient
-router.put("/:id", updatePatient);
+router.put(
+    "/:id",
+    authorizeRoles("admin", "receptionist"),
+    updatePatient
+);
 
 // DELETE a patient
-router.delete("/:id", deletePatient);
+router.delete(
+    "/:id",
+    authorizeRoles("admin"),
+    deletePatient
+);
 
 module.exports = router;

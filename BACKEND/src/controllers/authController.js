@@ -1,0 +1,222 @@
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const User = require("../models/User");
+
+// Helper: Validate email
+const isValidEmail = (email) => {
+    return typeof email === "string" &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+};
+
+// Helper: Handle errors
+const handleError = (res, error, action) => {
+    if (error.name === "ValidationError") {
+        return res.status(400).json({
+            message: "Validation failed",
+            errors: Object.values(error.errors).map(
+                (item) => item.message
+            )
+        });
+    }
+
+    if (error.code === 11000) {
+        return res.status(409).json({
+            message: "An account with this email already exists"
+        });
+    }
+
+    console.error(`${action}:`, error);
+
+    return res.status(500).json({
+        message: `An unexpected error occurred while ${action}`
+    });
+};
+
+// 1. REGISTER a patient
+const register = async (req, res) => {
+    try {
+        const {
+            firstName,
+            lastName,
+            email,
+            password,
+            phone
+        } = req.body;
+
+        // Validate required fields
+        if (
+            typeof firstName !== "string" ||
+            !firstName.trim() ||
+            typeof lastName !== "string" ||
+            !lastName.trim() ||
+            typeof email !== "string" ||
+            !email.trim() ||
+            typeof password !== "string" ||
+            !password
+        ) {
+            return res.status(400).json({
+                message: "First name, last name, email and password are required"
+            });
+        }
+
+        // Validate email
+        if (!isValidEmail(email)) {
+            return res.status(400).json({
+                message: "Please provide a valid email address"
+            });
+        }
+
+        // Validate password length
+        if (password.length < 8) {
+            return res.status(400).json({
+                message: "Password must contain at least 8 characters"
+            });
+        }
+
+        // Validate optional phone
+        if (
+            phone !== undefined &&
+            phone !== null &&
+            typeof phone !== "string"
+        ) {
+            return res.status(400).json({
+                message: "Phone must be a string"
+            });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check whether email already exists
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
+
+        if (existingUser) {
+            return res.status(409).json({
+                message: "An account with this email already exists"
+            });
+        }
+
+        // Public registration is restricted to patient accounts.
+        // Other roles must be created through authorized administration.
+        const user = await User.create({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+            email: normalizedEmail,
+            password,
+            phone: phone ? phone.trim() : undefined,
+            role: "patient"
+        });
+
+        // Generate JWT
+        if (!process.env.JWT_SECRET) {
+            throw new Error("JWT_SECRET is not configured");
+        }
+
+        const token = jwt.sign(
+            {
+                userId: user._id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: "1d"
+            }
+        );
+
+        // Exclude password from response
+        const safeUser = await User.findById(user._id)
+            .select("-password");
+
+        return res.status(201).json({
+            message: "Account registered successfully",
+            token,
+            user: safeUser
+        });
+
+    } catch (error) {
+        return handleError(res, error, "registering account");
+    }
+};
+
+// 2. LOGIN
+const login = async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        // Validate required fields
+        if (
+            typeof email !== "string" ||
+            !email.trim() ||
+            typeof password !== "string" ||
+            !password
+        ) {
+            return res.status(400).json({
+                message: "Email and password are required"
+            });
+        }
+
+        // Validate email format
+        if (!isValidEmail(email)) {
+            return res.status(400).json({
+                message: "Please provide a valid email address"
+            });
+        }
+
+        // Find user by normalized email
+        const user = await User.findOne({
+            email: email.trim().toLowerCase()
+        });
+
+        // Use a generic message to avoid revealing whether
+        // an email address has an account.
+        if (!user) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        // Compare entered password with its stored hash
+        const isPasswordValid = await user.comparePassword(password);
+
+        if (!isPasswordValid) {
+            return res.status(401).json({
+                message: "Invalid email or password"
+            });
+        }
+
+        if (!process.env.JWT_SECRET) {
+            throw new Error("JWT_SECRET is not configured");
+        }
+
+        // Generate JWT
+        const token = jwt.sign(
+            {
+                userId: user._id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: "1d"
+            }
+        );
+
+        // Exclude password from response
+        const safeUser = await User.findById(user._id)
+            .select("-password");
+
+        return res.status(200).json({
+            message: "Login successful",
+            token,
+            user: safeUser
+        });
+
+    } catch (error) {
+        return handleError(res, error, "logging in");
+    }
+};
+
+module.exports = {
+    register,
+    login
+};

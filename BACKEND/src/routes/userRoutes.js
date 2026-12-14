@@ -1,3 +1,4 @@
+
 const express = require("express");
 
 const router = express.Router();
@@ -12,25 +13,62 @@ const {
     removePatientFromDoctor
 } = require("../controllers/userController");
 
+const {
+    protect,
+    authorizeRoles
+} = require("../middleware/authMiddleware");
+
+// All user-management routes require authentication
+router.use(protect);
+
 // CREATE a user
-router.post("/", createUser);
+// Only admins can create accounts with assigned roles
+router.post(
+    "/",
+    authorizeRoles("admin"),
+    createUser
+);
 
 // GET all users
-router.get("/", getAllUsers);
+router.get(
+    "/",
+    authorizeRoles("admin"),
+    getAllUsers
+);
 
 // ASSIGN a patient to a doctor
-router.post("/:doctorId/patients/:patientId", assignPatientToDoctor);
+router.post(
+    "/:doctorId/patients/:patientId",
+    authorizeRoles("admin"),
+    assignPatientToDoctor
+);
 
 // REMOVE a patient from a doctor
-router.delete("/:doctorId/patients/:patientId", removePatientFromDoctor);
+router.delete(
+    "/:doctorId/patients/:patientId",
+    authorizeRoles("admin"),
+    removePatientFromDoctor
+);
 
 // GET a user by ID
-router.get("/:id", getUserById);
+router.get(
+    "/:id",
+    authorizeRoles("admin"),
+    getUserById
+);
 
 // UPDATE a user
-router.put("/:id", updateUser);
+router.put(
+    "/:id",
+    authorizeRoles("admin"),
+    updateUser
+);
 
 // DELETE a user
-router.delete("/:id", deleteUser);
+router.delete(
+    "/:id",
+    authorizeRoles("admin"),
+    deleteUser
+);
 
 module.exports = router;

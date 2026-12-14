@@ -401,14 +401,11 @@ const updateUser = async (req, res) => {
             }
         }
 
-        const updatedUser = await User.findByIdAndUpdate(
-            id,
-            { $set: updates },
-            {
-                new: true,
-                runValidators: true
-            }
-        );
+       // Apply updates to the existing document
+        Object.assign(existingUser, updates);
+
+        // Save triggers the pre-save password hashing middleware
+        const updatedUser = await existingUser.save();
 
         const safeUser = await populateUser(
             User.findById(updatedUser._id)
