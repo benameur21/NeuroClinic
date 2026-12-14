@@ -5,15 +5,18 @@ const MedicalRecord = require("../models/MedicalRecord");
 const Patient = require("../models/Patient");
 const User = require("../models/User");
 const Appointment = require("../models/Appointment");
+const Prescription = require("../models/Prescription");
 
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Helper: Validate dates
 const isValidDate = (date) => {
-    return date !== undefined &&
+    return (
+        date !== undefined &&
         date !== null &&
-        !Number.isNaN(new Date(date).getTime());
+        !Number.isNaN(new Date(date).getTime())
+    );
 };
 
 // Helper: Populate medical record information
@@ -82,6 +85,19 @@ const validateRelationships = async (
     return { valid: true };
 };
 
+// Helper: Validate optional text fields
+const validateOptionalText = (value, fieldName) => {
+    if (
+        value !== undefined &&
+        value !== null &&
+        typeof value !== "string"
+    ) {
+        return `${fieldName} must be a string`;
+    }
+
+    return null;
+};
+
 // Helper: Handle common errors
 const handleError = (res, error, operation) => {
     if (error.name === "ValidationError") {
@@ -132,10 +148,8 @@ const createMedicalRecord = async (req, res) => {
             !patient ||
             !doctor ||
             !appointment ||
-            !symptoms ||
             typeof symptoms !== "string" ||
             !symptoms.trim() ||
-            !diagnosis ||
             typeof diagnosis !== "string" ||
             !diagnosis.trim() ||
             !consultationDate
@@ -145,12 +159,31 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
+        // Validate optional text fields
+        const examinationError = validateOptionalText(
+            examination,
+            "Examination"
+        );
+
+        const treatmentPlanError = validateOptionalText(
+            treatmentPlan,
+            "Treatment plan"
+        );
+
+        if (examinationError || treatmentPlanError) {
+            return res.status(400).json({
+                message: examinationError || treatmentPlanError
+            });
+        }
+
+        // Validate consultation date
         if (!isValidDate(consultationDate)) {
             return res.status(400).json({
                 message: "Invalid consultation date"
             });
         }
 
+        // Validate follow-up date
         if (
             followUpDate !== undefined &&
             followUpDate !== null &&
@@ -170,6 +203,7 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
+        // Validate patient, doctor and appointment relationships
         const validation = await validateRelationships(
             patient,
             doctor,
@@ -182,6 +216,7 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
+        // Prevent duplicate medical records for the same appointment
         const existingRecord = await MedicalRecord.findOne({
             appointment
         });
@@ -192,29 +227,37 @@ const createMedicalRecord = async (req, res) => {
             });
         }
 
+        // Create medical record
         const medicalRecord = await MedicalRecord.create({
             patient,
             doctor,
             appointment,
             symptoms: symptoms.trim(),
-            examination,
+            examination:
+                typeof examination === "string"
+                    ? examination.trim()
+                    : examination,
             diagnosis: diagnosis.trim(),
-            treatmentPlan,
+            treatmentPlan:
+                typeof treatmentPlan === "string"
+                    ? treatmentPlan.trim()
+                    : treatmentPlan,
             consultationDate,
             followUpDate
         });
 
+        // Return populated medical record
         const populatedRecord = await populateMedicalRecord(
             MedicalRecord.findById(medicalRecord._id)
         );
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Medical record created successfully",
             medicalRecord: populatedRecord
         });
 
     } catch (error) {
-        handleError(res, error, "creating medical record");
+        return handleError(res, error, "creating medical record");
     }
 };
 
@@ -225,13 +268,13 @@ const getAllMedicalRecords = async (req, res) => {
             MedicalRecord.find()
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             count: medicalRecords.length,
             medicalRecords
         });
 
     } catch (error) {
-        handleError(res, error, "retrieving medical records");
+        return handleError(res, error, "retrieving medical records");
     }
 };
 
@@ -256,10 +299,10 @@ const getMedicalRecordById = async (req, res) => {
             });
         }
 
-        res.status(200).json(medicalRecord);
+        return res.status(200).json(medicalRecord);
 
     } catch (error) {
-        handleError(res, error, "retrieving medical record");
+        return handleError(res, error, "retrieving medical record");
     }
 };
 
@@ -282,6 +325,7 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
+        // Only allow these fields to be updated
         const allowedFields = [
             "patient",
             "doctor",
@@ -321,6 +365,7 @@ const updateMedicalRecord = async (req, res) => {
             ? updates.appointment
             : existingRecord.appointment;
 
+        // Validate all resulting relationships
         const validation = await validateRelationships(
             patientId,
             doctorId,
@@ -333,7 +378,7 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
-        // Validate resulting required text fields
+        // Validate required text fields
         const newSymptoms = updates.symptoms !== undefined
             ? updates.symptoms
             : existingRecord.symptoms;
@@ -356,6 +401,32 @@ const updateMedicalRecord = async (req, res) => {
         updates.symptoms = newSymptoms.trim();
         updates.diagnosis = newDiagnosis.trim();
 
+        // Validate optional text fields
+        const examinationError = validateOptionalText(
+            updates.examination,
+            "Examination"
+        );
+
+        const treatmentPlanError = validateOptionalText(
+            updates.treatmentPlan,
+            "Treatment plan"
+        );
+
+        if (examinationError || treatmentPlanError) {
+            return res.status(400).json({
+                message: examinationError || treatmentPlanError
+            });
+        }
+
+        if (typeof updates.examination === "string") {
+            updates.examination = updates.examination.trim();
+        }
+
+        if (typeof updates.treatmentPlan === "string") {
+            updates.treatmentPlan = updates.treatmentPlan.trim();
+        }
+
+        // Determine resulting dates
         const consultationDate = updates.consultationDate !== undefined
             ? updates.consultationDate
             : existingRecord.consultationDate;
@@ -389,6 +460,37 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
+        // Check whether a prescription already exists
+        const existingPrescription = await Prescription.exists({
+            medicalRecord: id
+        });
+
+        // Protect medical record relationships once a prescription exists
+        if (existingPrescription) {
+            const patientChanged =
+                patientId.toString() !==
+                existingRecord.patient.toString();
+
+            const doctorChanged =
+                doctorId.toString() !==
+                existingRecord.doctor.toString();
+
+            const appointmentChanged =
+                appointmentId.toString() !==
+                existingRecord.appointment.toString();
+
+            if (
+                patientChanged ||
+                doctorChanged ||
+                appointmentChanged
+            ) {
+                return res.status(409).json({
+                    message: "Cannot change patient, doctor or appointment because this medical record has a prescription"
+                });
+            }
+        }
+
+        // Prevent duplicate medical records for the same appointment
         const duplicateRecord = await MedicalRecord.findOne({
             appointment: appointmentId,
             _id: { $ne: id }
@@ -400,6 +502,7 @@ const updateMedicalRecord = async (req, res) => {
             });
         }
 
+        // Update medical record
         const updatedRecord = await MedicalRecord.findByIdAndUpdate(
             id,
             { $set: updates },
@@ -409,22 +512,22 @@ const updateMedicalRecord = async (req, res) => {
             }
         );
 
+        // Return populated medical record
         const populatedRecord = await populateMedicalRecord(
             MedicalRecord.findById(updatedRecord._id)
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             message: "Medical record updated successfully",
             medicalRecord: populatedRecord
         });
 
     } catch (error) {
-        handleError(res, error, "updating medical record");
+        return handleError(res, error, "updating medical record");
     }
 };
 
-
- // 5. DELETE a medical record
+// 5. DELETE a medical record
 const deleteMedicalRecord = async (req, res) => {
     try {
         const { id } = req.params;
@@ -444,9 +547,7 @@ const deleteMedicalRecord = async (req, res) => {
             });
         }
 
-        // Check whether a prescription references this medical record
-        const Prescription = require("../models/Prescription");
-
+        // Prevent deletion if a prescription references this record
         const existingPrescription = await Prescription.exists({
             medicalRecord: id
         });
@@ -457,7 +558,6 @@ const deleteMedicalRecord = async (req, res) => {
             });
         }
 
-        // Delete the medical record
         await MedicalRecord.findByIdAndDelete(id);
 
         return res.status(200).json({
@@ -468,7 +568,6 @@ const deleteMedicalRecord = async (req, res) => {
         return handleError(res, error, "deleting medical record");
     }
 };
-
 
 module.exports = {
     createMedicalRecord,

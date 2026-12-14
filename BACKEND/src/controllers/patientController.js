@@ -1,26 +1,57 @@
+
 const mongoose = require("mongoose");
 
 const User = require("../models/User");
 const Patient = require("../models/Patient");
+const Appointment = require("../models/Appointment");
+const MedicalRecord = require("../models/MedicalRecord");
 
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Helper: Validate patient account
-const validateAccount = async (accountId) => {
-    if (!accountId) return null;
-
-    if (!isValidId(accountId)) {
-        return "Invalid account ID";
+const validateAccount = async (accountId, excludePatientId = null) => {
+    // Account is optional
+    if (accountId === null || accountId === undefined || accountId === "") {
+        return null;
     }
 
+    if (!isValidId(accountId)) {
+        return {
+            status: 400,
+            message: "Invalid account ID"
+        };
+    }
+
+    // Check that the account exists and belongs to a patient
     const account = await User.findOne({
         _id: accountId,
         role: "patient"
     });
 
     if (!account) {
-        return "Patient account not found";
+        return {
+            status: 404,
+            message: "Patient account not found"
+        };
+    }
+
+    // Prevent one account from being linked to multiple patient records
+    const accountQuery = {
+        account: accountId
+    };
+
+    if (excludePatientId) {
+        accountQuery._id = { $ne: excludePatientId };
+    }
+
+    const existingPatient = await Patient.findOne(accountQuery);
+
+    if (existingPatient) {
+        return {
+            status: 409,
+            message: "This account is already linked to another patient record"
+        };
     }
 
     return null;
@@ -80,50 +111,56 @@ const createPatient = async (req, res) => {
     try {
         const patientData = {};
 
+        // Only accept permitted fields
         allowedFields.forEach((field) => {
             if (req.body[field] !== undefined) {
                 patientData[field] = req.body[field];
             }
         });
 
+        // Validate optional patient account
         const accountError = await validateAccount(
             patientData.account
         );
 
         if (accountError) {
-            return res.status(400).json({
-                message: accountError
+            return res.status(accountError.status).json({
+                message: accountError.message
             });
         }
 
+        // Create patient
         const patient = await Patient.create(patientData);
 
+        // Return populated patient
         const populatedPatient = await populatePatient(
             Patient.findById(patient._id)
         );
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Patient created successfully",
             patient: populatedPatient
         });
 
     } catch (error) {
-        handleError(res, error, "creating patient");
+        return handleError(res, error, "creating patient");
     }
 };
 
 // 2. GET all patients
 const getAllPatients = async (req, res) => {
     try {
-        const patients = await populatePatient(Patient.find());
+        const patients = await populatePatient(
+            Patient.find()
+        );
 
-        res.status(200).json({
+        return res.status(200).json({
             count: patients.length,
             patients
         });
 
     } catch (error) {
-        handleError(res, error, "retrieving patients");
+        return handleError(res, error, "retrieving patients");
     }
 };
 
@@ -148,10 +185,10 @@ const getPatientById = async (req, res) => {
             });
         }
 
-        res.status(200).json(patient);
+        return res.status(200).json(patient);
 
     } catch (error) {
-        handleError(res, error, "retrieving patient");
+        return handleError(res, error, "retrieving patient");
     }
 };
 
@@ -166,6 +203,7 @@ const updatePatient = async (req, res) => {
             });
         }
 
+        // Check whether patient exists
         const existingPatient = await Patient.findById(id);
 
         if (!existingPatient) {
@@ -174,6 +212,7 @@ const updatePatient = async (req, res) => {
             });
         }
 
+        // Only accept permitted fields
         const updates = {};
 
         allowedFields.forEach((field) => {
@@ -188,18 +227,22 @@ const updatePatient = async (req, res) => {
             });
         }
 
-        if (updates.account) {
+        // Validate account only when the account field is being updated
+        // Passing null allows the account to be unlinked
+        if (updates.account !== undefined && updates.account !== null) {
             const accountError = await validateAccount(
-                updates.account
+                updates.account,
+                id
             );
 
             if (accountError) {
-                return res.status(400).json({
-                    message: accountError
+                return res.status(accountError.status).json({
+                    message: accountError.message
                 });
             }
         }
 
+        // Update patient
         const updatedPatient = await populatePatient(
             Patient.findByIdAndUpdate(
                 id,
@@ -211,16 +254,15 @@ const updatePatient = async (req, res) => {
             )
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             message: "Patient updated successfully",
             patient: updatedPatient
         });
 
     } catch (error) {
-        handleError(res, error, "updating patient");
+        return handleError(res, error, "updating patient");
     }
 };
-
 
 // 5. DELETE a patient
 const deletePatient = async (req, res) => {
@@ -233,6 +275,7 @@ const deletePatient = async (req, res) => {
             });
         }
 
+        // Check whether patient exists
         const patient = await Patient.findById(id);
 
         if (!patient) {
@@ -241,9 +284,7 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        // Check whether the patient has appointments
-        const Appointment = require("../models/Appointment");
-
+        // Prevent deletion if the patient has appointments
         const existingAppointments = await Appointment.exists({
             patient: id
         });
@@ -254,9 +295,7 @@ const deletePatient = async (req, res) => {
             });
         }
 
-        // Check whether the patient has medical records
-        const MedicalRecord = require("../models/MedicalRecord");
-
+        // Prevent deletion if the patient has medical records
         const existingMedicalRecords = await MedicalRecord.exists({
             patient: id
         });
@@ -273,7 +312,8 @@ const deletePatient = async (req, res) => {
             { $pull: { patients: id } }
         );
 
-        // Delete the patient
+        // Delete patient record
+        // The linked User account is intentionally preserved
         await Patient.findByIdAndDelete(id);
 
         return res.status(200).json({
@@ -284,7 +324,6 @@ const deletePatient = async (req, res) => {
         return handleError(res, error, "deleting patient");
     }
 };
-
 
 module.exports = {
     createPatient,

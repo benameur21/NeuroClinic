@@ -1,17 +1,35 @@
+
 const mongoose = require("mongoose");
+
 const User = require("../models/User");
+const Patient = require("../models/Patient");
+const Appointment = require("../models/Appointment");
+const MedicalRecord = require("../models/MedicalRecord");
+
+const validRoles = [
+    "admin",
+    "doctor",
+    "receptionist",
+    "patient"
+];
+
+// Helper: Validate MongoDB ObjectIds
+const isValidId = (id) => {
+    return typeof id === "string" &&
+        mongoose.Types.ObjectId.isValid(id);
+};
+
+// Helper: Validate email format
+const isValidEmail = (email) => {
+    return typeof email === "string" &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+};
 
 // Helper: Populate assigned patients without exposing passwords
 const populateUser = (query) => {
     return query
         .select("-password")
         .populate("patients", "firstName lastName email phone");
-};
-
-// Helper: Check email format
-const isValidEmail = (email) => {
-    return typeof email === "string" &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 };
 
 // Helper: Handle common database errors
@@ -44,6 +62,43 @@ const handleError = (res, error, action) => {
     });
 };
 
+// Helper: Normalize optional text fields
+const normalizeOptionalText = (value) => {
+    if (value === undefined || value === null) {
+        return value;
+    }
+
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    return value.trim();
+};
+
+// Helper: Check whether a doctor has linked data
+const doctorHasLinkedData = async (doctor) => {
+    const hasAppointments = await Appointment.exists({
+        doctor: doctor._id
+    });
+
+    if (hasAppointments) {
+        return true;
+    }
+
+    const hasMedicalRecords = await MedicalRecord.exists({
+        doctor: doctor._id
+    });
+
+    if (hasMedicalRecords) {
+        return true;
+    }
+
+    const hasAssignedPatients =
+        doctor.patients.length > 0 ||
+        await Patient.exists({ doctors: doctor._id });
+
+    return hasAssignedPatients;
+};
 
 // 1. CREATE a user
 const createUser = async (req, res) => {
@@ -58,26 +113,57 @@ const createUser = async (req, res) => {
             specialty
         } = req.body;
 
-        // Check required fields
+        // Validate required fields
         if (
-            !firstName?.trim() ||
-            !lastName?.trim() ||
-            !email?.trim() ||
-            !password?.trim()
+            typeof firstName !== "string" ||
+            !firstName.trim() ||
+            typeof lastName !== "string" ||
+            !lastName.trim() ||
+            typeof email !== "string" ||
+            !email.trim() ||
+            typeof password !== "string" ||
+            !password.trim()
         ) {
             return res.status(400).json({
                 message: "First name, last name, email and password are required"
             });
         }
 
-        // Validate email format
+        // Validate email
         if (!isValidEmail(email)) {
             return res.status(400).json({
                 message: "Please provide a valid email address"
             });
         }
 
-        // Normalize email
+        // Validate role when supplied
+        if (role !== undefined && !validRoles.includes(role)) {
+            return res.status(400).json({
+                message: "Invalid user role"
+            });
+        }
+
+        // Validate optional fields
+        if (
+            phone !== undefined &&
+            phone !== null &&
+            typeof phone !== "string"
+        ) {
+            return res.status(400).json({
+                message: "Phone must be a string"
+            });
+        }
+
+        if (
+            specialty !== undefined &&
+            specialty !== null &&
+            typeof specialty !== "string"
+        ) {
+            return res.status(400).json({
+                message: "Specialty must be a string"
+            });
+        }
+
         const normalizedEmail = email.trim().toLowerCase();
 
         // Check duplicate email
@@ -92,13 +178,13 @@ const createUser = async (req, res) => {
         }
 
         const user = await User.create({
-            firstName,
-            lastName,
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
             email: normalizedEmail,
-            password,
-            phone,
+            password: password.trim(),
+            phone: phone ? phone.trim() : phone,
             role,
-            specialty
+            specialty: specialty ? specialty.trim() : specialty
         });
 
         const safeUser = await populateUser(
@@ -115,7 +201,6 @@ const createUser = async (req, res) => {
     }
 };
 
-
 // 2. GET all users
 const getAllUsers = async (req, res) => {
     try {
@@ -131,13 +216,12 @@ const getAllUsers = async (req, res) => {
     }
 };
 
-
 // 3. GET a user by ID
 const getUserById = async (req, res) => {
     try {
         const { id } = req.params;
 
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid user ID"
             });
@@ -160,13 +244,12 @@ const getUserById = async (req, res) => {
     }
 };
 
-
 // 4. UPDATE a user
 const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
 
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid user ID"
             });
@@ -180,7 +263,8 @@ const updateUser = async (req, res) => {
             });
         }
 
-        // Only allow these fields to be updated
+        // Only these fields can be updated here.
+        // The patients relationship has dedicated endpoints.
         const allowedFields = [
             "firstName",
             "lastName",
@@ -199,14 +283,29 @@ const updateUser = async (req, res) => {
             }
         }
 
-        // Prevent empty updates
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({
                 message: "No valid fields provided for update"
             });
         }
 
-        // Validate email if supplied
+        // Validate and normalize names
+        for (const field of ["firstName", "lastName"]) {
+            if (updates[field] !== undefined) {
+                if (
+                    typeof updates[field] !== "string" ||
+                    !updates[field].trim()
+                ) {
+                    return res.status(400).json({
+                        message: `${field} cannot be empty`
+                    });
+                }
+
+                updates[field] = updates[field].trim();
+            }
+        }
+
+        // Validate and normalize email
         if (updates.email !== undefined) {
             if (!isValidEmail(updates.email)) {
                 return res.status(400).json({
@@ -228,17 +327,78 @@ const updateUser = async (req, res) => {
             }
         }
 
-        // Validate password if supplied
-        if (
-            updates.password !== undefined &&
-            (
+        // Validate password
+        if (updates.password !== undefined) {
+            if (
                 typeof updates.password !== "string" ||
                 !updates.password.trim()
-            )
+            ) {
+                return res.status(400).json({
+                    message: "Password cannot be empty"
+                });
+            }
+
+            updates.password = updates.password.trim();
+        }
+
+        // Validate optional text fields
+        for (const field of ["phone", "specialty"]) {
+            if (updates[field] !== undefined) {
+                const normalizedValue = normalizeOptionalText(
+                    updates[field]
+                );
+
+                if (normalizedValue === null) {
+                    return res.status(400).json({
+                        message: `${field} must be a string`
+                    });
+                }
+
+                updates[field] = normalizedValue;
+            }
+        }
+
+        // Validate role
+        if (
+            updates.role !== undefined &&
+            !validRoles.includes(updates.role)
         ) {
             return res.status(400).json({
-                message: "Password cannot be empty"
+                message: "Invalid user role"
             });
+        }
+
+        // Protect relationships when changing a user's role
+        if (
+            updates.role !== undefined &&
+            updates.role !== existingUser.role
+        ) {
+            // A doctor with linked data cannot change roles
+            if (existingUser.role === "doctor") {
+                const hasLinkedData = await doctorHasLinkedData(
+                    existingUser
+                );
+
+                if (hasLinkedData) {
+                    return res.status(409).json({
+                        message: "Cannot change this doctor's role because they have appointments, medical records or assigned patients"
+                    });
+                }
+            }
+
+            // A user linked to a clinical patient record
+            // must keep the patient role
+            if (updates.role !== "patient") {
+                const linkedPatient = await Patient.exists({
+                    account: id
+                });
+
+                if (linkedPatient) {
+                    return res.status(409).json({
+                        message: "Cannot change this user's role because they are linked to a patient record"
+                    });
+                }
+            }
         }
 
         const updatedUser = await User.findByIdAndUpdate(
@@ -264,25 +424,70 @@ const updateUser = async (req, res) => {
     }
 };
 
-
 // 5. DELETE a user
 const deleteUser = async (req, res) => {
     try {
         const { id } = req.params;
 
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!isValidId(id)) {
             return res.status(400).json({
                 message: "Invalid user ID"
             });
         }
 
-        const user = await User.findByIdAndDelete(id);
+        const user = await User.findById(id);
 
         if (!user) {
             return res.status(404).json({
                 message: "User not found"
             });
         }
+
+        // A user linked to a patient record cannot be deleted
+        const linkedPatient = await Patient.exists({
+            account: id
+        });
+
+        if (linkedPatient) {
+            return res.status(409).json({
+                message: "Cannot delete this user because they are linked to a patient record"
+            });
+        }
+
+        // Protect appointments
+        const existingAppointments = await Appointment.exists({
+            doctor: id
+        });
+
+        if (existingAppointments) {
+            return res.status(409).json({
+                message: "Cannot delete this user because they have appointments"
+            });
+        }
+
+        // Protect medical records
+        const existingMedicalRecords = await MedicalRecord.exists({
+            doctor: id
+        });
+
+        if (existingMedicalRecords) {
+            return res.status(409).json({
+                message: "Cannot delete this user because they have medical records"
+            });
+        }
+
+        // Protect assigned patients
+        const hasAssignedPatients =
+            user.patients.length > 0 ||
+            await Patient.exists({ doctors: id });
+
+        if (hasAssignedPatients) {
+            return res.status(409).json({
+                message: "Cannot delete this user because they have assigned patients"
+            });
+        }
+
+        await User.findByIdAndDelete(id);
 
         return res.status(200).json({
             message: "User deleted successfully"
@@ -293,11 +498,191 @@ const deleteUser = async (req, res) => {
     }
 };
 
+// 6. ASSIGN a patient to a doctor
+const assignPatientToDoctor = async (req, res) => {
+    try {
+        const { doctorId, patientId } = req.params;
+
+        if (!isValidId(doctorId) || !isValidId(patientId)) {
+            return res.status(400).json({
+                message: "Invalid doctor ID or patient ID"
+            });
+        }
+
+        const doctor = await User.findById(doctorId);
+
+        if (!doctor) {
+            return res.status(404).json({
+                message: "Doctor not found"
+            });
+        }
+
+        if (doctor.role !== "doctor") {
+            return res.status(400).json({
+                message: "This user is not a doctor"
+            });
+        }
+
+        const patient = await Patient.findById(patientId);
+
+        if (!patient) {
+            return res.status(404).json({
+                message: "Patient not found"
+            });
+        }
+
+        const doctorHasPatient = doctor.patients.some(
+            (id) => id.toString() === patientId
+        );
+
+        const patientHasDoctor = patient.doctors.some(
+            (id) => id.toString() === doctorId
+        );
+
+        // Both sides already contain the relationship
+        if (doctorHasPatient && patientHasDoctor) {
+            return res.status(409).json({
+                message: "This patient is already assigned to this doctor"
+            });
+        }
+
+        // Update the doctor's side first
+        await User.updateOne(
+            { _id: doctorId },
+            { $addToSet: { patients: patientId } }
+        );
+
+        try {
+            // Update the patient's side
+            await Patient.updateOne(
+                { _id: patientId },
+                { $addToSet: { doctors: doctorId } }
+            );
+        } catch (error) {
+            // Attempt to restore the doctor's previous state
+            if (!doctorHasPatient) {
+                await User.updateOne(
+                    { _id: doctorId },
+                    { $pull: { patients: patientId } }
+                );
+            }
+
+            throw error;
+        }
+
+        const updatedDoctor = await populateUser(
+            User.findById(doctorId)
+        );
+
+        const updatedPatient = await Patient.findById(patientId)
+            .populate("doctors", "firstName lastName email specialty");
+
+        return res.status(200).json({
+            message: "Patient assigned to doctor successfully",
+            doctor: updatedDoctor,
+            patient: updatedPatient
+        });
+
+    } catch (error) {
+        return handleError(res, error, "assigning patient to doctor");
+    }
+};
+
+// 7. REMOVE a patient from a doctor
+const removePatientFromDoctor = async (req, res) => {
+    try {
+        const { doctorId, patientId } = req.params;
+
+        if (!isValidId(doctorId) || !isValidId(patientId)) {
+            return res.status(400).json({
+                message: "Invalid doctor ID or patient ID"
+            });
+        }
+
+        const doctor = await User.findById(doctorId);
+
+        if (!doctor) {
+            return res.status(404).json({
+                message: "Doctor not found"
+            });
+        }
+
+        if (doctor.role !== "doctor") {
+            return res.status(400).json({
+                message: "This user is not a doctor"
+            });
+        }
+
+        const patient = await Patient.findById(patientId);
+
+        if (!patient) {
+            return res.status(404).json({
+                message: "Patient not found"
+            });
+        }
+
+        const doctorHasPatient = doctor.patients.some(
+            (id) => id.toString() === patientId
+        );
+
+        const patientHasDoctor = patient.doctors.some(
+            (id) => id.toString() === doctorId
+        );
+
+        if (!doctorHasPatient && !patientHasDoctor) {
+            return res.status(404).json({
+                message: "This patient is not assigned to this doctor"
+            });
+        }
+
+        // Remove the doctor's reference first
+        await User.updateOne(
+            { _id: doctorId },
+            { $pull: { patients: patientId } }
+        );
+
+        try {
+            // Remove the patient's reference
+            await Patient.updateOne(
+                { _id: patientId },
+                { $pull: { doctors: doctorId } }
+            );
+        } catch (error) {
+            // Attempt to restore the doctor's previous state
+            if (doctorHasPatient) {
+                await User.updateOne(
+                    { _id: doctorId },
+                    { $addToSet: { patients: patientId } }
+                );
+            }
+
+            throw error;
+        }
+
+        const updatedDoctor = await populateUser(
+            User.findById(doctorId)
+        );
+
+        const updatedPatient = await Patient.findById(patientId)
+            .populate("doctors", "firstName lastName email specialty");
+
+        return res.status(200).json({
+            message: "Patient removed from doctor successfully",
+            doctor: updatedDoctor,
+            patient: updatedPatient
+        });
+
+    } catch (error) {
+        return handleError(res, error, "removing patient from doctor");
+    }
+};
 
 module.exports = {
     createUser,
     getAllUsers,
     getUserById,
     updateUser,
-    deleteUser
+    deleteUser,
+    assignPatientToDoctor,
+    removePatientFromDoctor
 };

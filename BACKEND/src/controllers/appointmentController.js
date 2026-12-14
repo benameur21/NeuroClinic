@@ -67,6 +67,58 @@ const handleError = (res, error, operation) => {
     });
 };
 
+// Helper: Check appointment scheduling conflicts
+const findAppointmentConflict = async ({
+    patientId,
+    doctorId,
+    date,
+    startTime,
+    endTime,
+    excludeAppointmentId
+}) => {
+    const appointmentDate = new Date(date);
+
+    // Define the beginning of the UTC calendar day
+    const dayStart = new Date(Date.UTC(
+        appointmentDate.getUTCFullYear(),
+        appointmentDate.getUTCMonth(),
+        appointmentDate.getUTCDate()
+    ));
+
+    // Define the beginning of the next UTC calendar day
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+    const query = {
+        date: {
+            $gte: dayStart,
+            $lt: dayEnd
+        },
+
+        // Only active appointments block time slots
+        status: {
+            $in: ["pending", "confirmed"]
+        },
+
+        // Check conflicts for either the doctor or patient
+        $or: [
+            { doctor: doctorId },
+            { patient: patientId }
+        ],
+
+        // Check whether the time intervals overlap
+        startTime: { $lt: endTime },
+        endTime: { $gt: startTime }
+    };
+
+    // Exclude the current appointment during updates
+    if (excludeAppointmentId) {
+        query._id = { $ne: excludeAppointmentId };
+    }
+
+    return Appointment.findOne(query);
+};
+
 // 1. CREATE an appointment
 const createAppointment = async (req, res) => {
     try {
@@ -94,6 +146,23 @@ const createAppointment = async (req, res) => {
         ) {
             return res.status(400).json({
                 message: "Please provide all required appointment fields"
+            });
+        }
+
+        // Validate appointment status
+        const validStatuses = [
+            "pending",
+            "confirmed",
+            "completed",
+            "cancelled"
+        ];
+
+        if (
+            status !== undefined &&
+            !validStatuses.includes(status)
+        ) {
+            return res.status(400).json({
+                message: "Invalid appointment status"
             });
         }
 
@@ -139,6 +208,27 @@ const createAppointment = async (req, res) => {
             });
         }
 
+        // Determine appointment status
+        const appointmentStatus = status || "pending";
+
+        // Prevent overlapping appointments
+        if (["pending", "confirmed"].includes(appointmentStatus)) {
+            const conflictingAppointment = await findAppointmentConflict({
+                patientId: patient,
+                doctorId: doctor,
+                date,
+                startTime,
+                endTime
+            });
+
+            if (conflictingAppointment) {
+                return res.status(409).json({
+                    message: "This appointment conflicts with an existing appointment for the doctor or patient"
+                });
+            }
+        }
+
+        // Create appointment
         const appointment = await Appointment.create({
             patient,
             doctor,
@@ -154,13 +244,13 @@ const createAppointment = async (req, res) => {
             Appointment.findById(appointment._id)
         );
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Appointment created successfully",
             appointment: populatedAppointment
         });
 
     } catch (error) {
-        handleError(res, error, "creating appointment");
+        return handleError(res, error, "creating appointment");
     }
 };
 
@@ -171,13 +261,13 @@ const getAllAppointments = async (req, res) => {
             Appointment.find()
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             count: appointments.length,
             appointments
         });
 
     } catch (error) {
-        handleError(res, error, "retrieving appointments");
+        return handleError(res, error, "retrieving appointments");
     }
 };
 
@@ -202,10 +292,10 @@ const getAppointmentById = async (req, res) => {
             });
         }
 
-        res.status(200).json(appointment);
+        return res.status(200).json(appointment);
 
     } catch (error) {
-        handleError(res, error, "retrieving appointment");
+        return handleError(res, error, "retrieving appointment");
     }
 };
 
@@ -249,9 +339,27 @@ const updateAppointment = async (req, res) => {
             }
         });
 
+        // Prevent empty updates
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({
                 message: "No valid fields provided for update"
+            });
+        }
+
+        // Validate appointment status if supplied
+        const validStatuses = [
+            "pending",
+            "confirmed",
+            "completed",
+            "cancelled"
+        ];
+
+        if (
+            updates.status !== undefined &&
+            !validStatuses.includes(updates.status)
+        ) {
+            return res.status(400).json({
+                message: "Invalid appointment status"
             });
         }
 
@@ -339,6 +447,69 @@ const updateAppointment = async (req, res) => {
 
         updates.reason = newReason.trim();
 
+        // Protect appointments linked to medical records
+        const MedicalRecord = require("../models/MedicalRecord");
+
+        const existingMedicalRecord = await MedicalRecord.exists({
+            appointment: id
+        });
+
+        if (existingMedicalRecord) {
+            const patientChanged =
+                patientId.toString() !==
+                existingAppointment.patient.toString();
+
+            const doctorChanged =
+                doctorId.toString() !==
+                existingAppointment.doctor.toString();
+
+            const dateChanged =
+                new Date(appointmentDate).getTime() !==
+                new Date(existingAppointment.date).getTime();
+
+            const startTimeChanged =
+                newStartTime !== existingAppointment.startTime;
+
+            const endTimeChanged =
+                newEndTime !== existingAppointment.endTime;
+
+            if (
+                patientChanged ||
+                doctorChanged ||
+                dateChanged ||
+                startTimeChanged ||
+                endTimeChanged
+            ) {
+                return res.status(409).json({
+                    message: "Cannot change the scheduling details of an appointment that has a medical record"
+                });
+            }
+        }
+
+        // Determine the resulting appointment status
+        const newStatus = updates.status !== undefined
+            ? updates.status
+            : existingAppointment.status;
+
+        // Prevent overlapping appointments
+        if (["pending", "confirmed"].includes(newStatus)) {
+            const conflictingAppointment = await findAppointmentConflict({
+                patientId,
+                doctorId,
+                date: appointmentDate,
+                startTime: newStartTime,
+                endTime: newEndTime,
+                excludeAppointmentId: id
+            });
+
+            if (conflictingAppointment) {
+                return res.status(409).json({
+                    message: "This appointment conflicts with an existing appointment for the doctor or patient"
+                });
+            }
+        }
+
+        // Update appointment
         const updatedAppointment = await Appointment.findByIdAndUpdate(
             id,
             { $set: updates },
@@ -352,18 +523,17 @@ const updateAppointment = async (req, res) => {
             Appointment.findById(updatedAppointment._id)
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             message: "Appointment updated successfully",
             appointment: populatedAppointment
         });
 
     } catch (error) {
-        handleError(res, error, "updating appointment");
+        return handleError(res, error, "updating appointment");
     }
 };
 
-
- // 5. DELETE an appointment
+// 5. DELETE an appointment
 const deleteAppointment = async (req, res) => {
     try {
         const { id } = req.params;
@@ -396,7 +566,7 @@ const deleteAppointment = async (req, res) => {
             });
         }
 
-        // Delete the appointment
+        // Delete appointment
         await Appointment.findByIdAndDelete(id);
 
         return res.status(200).json({
@@ -407,7 +577,6 @@ const deleteAppointment = async (req, res) => {
         return handleError(res, error, "deleting appointment");
     }
 };
-
 
 module.exports = {
     createAppointment,

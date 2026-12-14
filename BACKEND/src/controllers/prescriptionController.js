@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const Prescription = require("../models/Prescription");
@@ -6,54 +7,70 @@ const MedicalRecord = require("../models/MedicalRecord");
 // Helper: Validate MongoDB ObjectIds
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
-// Helper: Validate date
+// Helper: Validate dates
 const isValidDate = (date) => {
-    return date !== undefined &&
+    return (
+        date !== undefined &&
         date !== null &&
-        !Number.isNaN(new Date(date).getTime());
-};
-
-// Helper: Validate medication array
-const validateMedications = (medications) => {
-    if (!Array.isArray(medications) || medications.length === 0) {
-        return false;
-    }
-
-    return medications.every((medication) =>
-        medication &&
-        typeof medication === "object" &&
-        !Array.isArray(medication) &&
-        typeof medication.name === "string" &&
-        medication.name.trim() &&
-        typeof medication.dosage === "string" &&
-        medication.dosage.trim() &&
-        typeof medication.frequency === "string" &&
-        medication.frequency.trim() &&
-        typeof medication.duration === "string" &&
-        medication.duration.trim()
+        !Number.isNaN(new Date(date).getTime())
     );
 };
 
-// Helper: Populate medical record information
-const populatePrescription = (query) => {
-    return query
-        .populate({
-            path: "medicalRecord",
-            populate: [
-                {
-                    path: "patient",
-                    select: "firstName lastName email phone"
-                },
-                {
-                    path: "doctor",
-                    select: "firstName lastName email specialty"
-                },
-                {
-                    path: "appointment",
-                    select: "date startTime endTime reason status"
-                }
-            ]
+// Helper: Validate and normalize medication array
+const validateMedications = (medications) => {
+    if (!Array.isArray(medications) || medications.length === 0) {
+        return null;
+    }
+
+    const normalizedMedications = [];
+
+    for (const medication of medications) {
+        if (
+            !medication ||
+            typeof medication !== "object" ||
+            Array.isArray(medication) ||
+            typeof medication.name !== "string" ||
+            !medication.name.trim() ||
+            typeof medication.dosage !== "string" ||
+            !medication.dosage.trim() ||
+            typeof medication.frequency !== "string" ||
+            !medication.frequency.trim() ||
+            typeof medication.duration !== "string" ||
+            !medication.duration.trim()
+        ) {
+            return null;
+        }
+
+        normalizedMedications.push({
+            name: medication.name.trim(),
+            dosage: medication.dosage.trim(),
+            frequency: medication.frequency.trim(),
+            duration: medication.duration.trim()
         });
+    }
+
+    return normalizedMedications;
+};
+
+// Helper: Populate prescription and related medical record information
+const populatePrescription = (query) => {
+    return query.populate({
+        path: "medicalRecord",
+        populate: [
+            {
+                path: "patient",
+                select: "firstName lastName email phone"
+            },
+            {
+                path: "doctor",
+                select: "firstName lastName email specialty"
+            },
+            {
+                path: "appointment",
+                select: "date startTime endTime reason status"
+            }
+        ]
+    });
 };
 
 // Helper: Validate medical record
@@ -78,7 +95,22 @@ const validateMedicalRecord = async (medicalRecordId) => {
         };
     }
 
-    return { valid: true };
+    return {
+        valid: true,
+        medicalRecord
+    };
+};
+
+// Helper: Validate prescription issue date
+const validateIssueDate = (issueDate, consultationDate) => {
+    if (!isValidDate(issueDate)) {
+        return false;
+    }
+
+    return (
+        new Date(issueDate).getTime() >=
+        new Date(consultationDate).getTime()
+    );
 };
 
 // Helper: Handle common errors
@@ -128,8 +160,12 @@ const createPrescription = async (req, res) => {
             });
         }
 
-        // Validate medications
-        if (!validateMedications(medications)) {
+        // Validate and normalize medications
+        const normalizedMedications = validateMedications(
+            medications
+        );
+
+        if (!normalizedMedications) {
             return res.status(400).json({
                 message: "Provide at least one valid medication with name, dosage, frequency and duration"
             });
@@ -146,13 +182,6 @@ const createPrescription = async (req, res) => {
             });
         }
 
-        // Validate issue date
-        if (issueDate !== undefined && !isValidDate(issueDate)) {
-            return res.status(400).json({
-                message: "Invalid prescription issue date"
-            });
-        }
-
         // Validate medical record
         const validation = await validateMedicalRecord(
             medicalRecord
@@ -164,7 +193,24 @@ const createPrescription = async (req, res) => {
             });
         }
 
-        // Check duplicate prescription
+        // Use the model default when issueDate is not provided
+        const finalIssueDate = issueDate !== undefined
+            ? issueDate
+            : new Date();
+
+        // Validate issue date against consultation date
+        if (
+            !validateIssueDate(
+                finalIssueDate,
+                validation.medicalRecord.consultationDate
+            )
+        ) {
+            return res.status(400).json({
+                message: "Prescription issue date cannot be before the consultation date or invalid"
+            });
+        }
+
+        // Check whether a prescription already exists
         const existingPrescription = await Prescription.findOne({
             medicalRecord
         });
@@ -175,24 +221,29 @@ const createPrescription = async (req, res) => {
             });
         }
 
+        // Create prescription
         const prescription = await Prescription.create({
             medicalRecord,
-            medications,
-            instructions,
-            issueDate
+            medications: normalizedMedications,
+            instructions:
+                typeof instructions === "string"
+                    ? instructions.trim()
+                    : instructions,
+            issueDate: finalIssueDate
         });
 
+        // Return populated prescription
         const populatedPrescription = await populatePrescription(
             Prescription.findById(prescription._id)
         );
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Prescription created successfully",
             prescription: populatedPrescription
         });
 
     } catch (error) {
-        handleError(res, error, "creating prescription");
+        return handleError(res, error, "creating prescription");
     }
 };
 
@@ -203,13 +254,13 @@ const getAllPrescriptions = async (req, res) => {
             Prescription.find()
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             count: prescriptions.length,
             prescriptions
         });
 
     } catch (error) {
-        handleError(res, error, "retrieving prescriptions");
+        return handleError(res, error, "retrieving prescriptions");
     }
 };
 
@@ -234,10 +285,10 @@ const getPrescriptionById = async (req, res) => {
             });
         }
 
-        res.status(200).json(prescription);
+        return res.status(200).json(prescription);
 
     } catch (error) {
-        handleError(res, error, "retrieving prescription");
+        return handleError(res, error, "retrieving prescription");
     }
 };
 
@@ -260,6 +311,7 @@ const updatePrescription = async (req, res) => {
             });
         }
 
+        // Only allow these fields to be updated
         const allowedFields = [
             "medicalRecord",
             "medications",
@@ -281,7 +333,7 @@ const updatePrescription = async (req, res) => {
             });
         }
 
-        // Validate resulting medical record
+        // Determine resulting medical record
         const medicalRecordId = updates.medicalRecord !== undefined
             ? updates.medicalRecord
             : existingPrescription.medicalRecord;
@@ -297,16 +349,21 @@ const updatePrescription = async (req, res) => {
         }
 
         // Validate resulting medications
-        const newMedications = updates.medications !== undefined
-            ? updates.medications
-            : existingPrescription.medications;
+        if (updates.medications !== undefined) {
+            const normalizedMedications = validateMedications(
+                updates.medications
+            );
 
-        if (!validateMedications(newMedications)) {
-            return res.status(400).json({
-                message: "Provide at least one valid medication with name, dosage, frequency and duration"
-            });
+            if (!normalizedMedications) {
+                return res.status(400).json({
+                    message: "Provide at least one valid medication with name, dosage, frequency and duration"
+                });
+            }
+
+            updates.medications = normalizedMedications;
         }
 
+        // Validate optional instructions
         if (
             updates.instructions !== undefined &&
             updates.instructions !== null &&
@@ -317,16 +374,28 @@ const updatePrescription = async (req, res) => {
             });
         }
 
+        if (typeof updates.instructions === "string") {
+            updates.instructions = updates.instructions.trim();
+        }
+
+        // Determine resulting issue date
+        const issueDate = updates.issueDate !== undefined
+            ? updates.issueDate
+            : existingPrescription.issueDate;
+
+        // Validate issue date against the resulting medical record
         if (
-            updates.issueDate !== undefined &&
-            !isValidDate(updates.issueDate)
+            !validateIssueDate(
+                issueDate,
+                validation.medicalRecord.consultationDate
+            )
         ) {
             return res.status(400).json({
-                message: "Invalid prescription issue date"
+                message: "Prescription issue date cannot be before the consultation date or invalid"
             });
         }
 
-        // Check duplicate medical record usage
+        // Check whether another prescription uses this medical record
         const duplicatePrescription = await Prescription.findOne({
             medicalRecord: medicalRecordId,
             _id: { $ne: id }
@@ -338,6 +407,7 @@ const updatePrescription = async (req, res) => {
             });
         }
 
+        // Update prescription
         const updatedPrescription = await Prescription.findByIdAndUpdate(
             id,
             { $set: updates },
@@ -347,17 +417,18 @@ const updatePrescription = async (req, res) => {
             }
         );
 
+        // Return populated prescription
         const populatedPrescription = await populatePrescription(
             Prescription.findById(updatedPrescription._id)
         );
 
-        res.status(200).json({
+        return res.status(200).json({
             message: "Prescription updated successfully",
             prescription: populatedPrescription
         });
 
     } catch (error) {
-        handleError(res, error, "updating prescription");
+        return handleError(res, error, "updating prescription");
     }
 };
 
@@ -372,7 +443,7 @@ const deletePrescription = async (req, res) => {
             });
         }
 
-        const prescription = await Prescription.findByIdAndDelete(id);
+        const prescription = await Prescription.findById(id);
 
         if (!prescription) {
             return res.status(404).json({
@@ -380,12 +451,14 @@ const deletePrescription = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        await Prescription.findByIdAndDelete(id);
+
+        return res.status(200).json({
             message: "Prescription deleted successfully"
         });
 
     } catch (error) {
-        handleError(res, error, "deleting prescription");
+        return handleError(res, error, "deleting prescription");
     }
 };
 

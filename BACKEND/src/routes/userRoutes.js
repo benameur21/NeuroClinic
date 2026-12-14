@@ -7,7 +7,9 @@ const {
     getAllUsers,
     getUserById,
     updateUser,
-    deleteUser
+    deleteUser,
+    assignPatientToDoctor,
+    removePatientFromDoctor
 } = require("../controllers/userController");
 
 // CREATE a user
@@ -15,6 +17,12 @@ router.post("/", createUser);
 
 // GET all users
 router.get("/", getAllUsers);
+
+// ASSIGN a patient to a doctor
+router.post("/:doctorId/patients/:patientId", assignPatientToDoctor);
+
+// REMOVE a patient from a doctor
+router.delete("/:doctorId/patients/:patientId", removePatientFromDoctor);
 
 // GET a user by ID
 router.get("/:id", getUserById);
