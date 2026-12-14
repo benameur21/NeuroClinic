@@ -2,6 +2,7 @@ const express = require("express");
 const connectDB = require("./config/db");
 const patientRoutes = require("./routes/patientRoutes");
 const appointmentRoutes = require("./routes/appointmentRoutes");
+const medicalRecordRoutes = require("./routes/medicalRecordRoutes");
 
 const app = express();
 const PORT = 5000;
@@ -11,6 +12,7 @@ app.use(express.json());
 
 app.use("/api/patients", patientRoutes);
 app.use("/api/appointments", appointmentRoutes);
+app.use("/api/medical-records", medicalRecordRoutes);
 
 
 // Database connection
@@ -27,3 +29,4 @@ app.get("/", (req, res) => {
 app.listen(PORT, () => {
     console.log(`NeuroClinic server running on port ${PORT}`);
 });
+
