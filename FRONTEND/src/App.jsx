@@ -5,6 +5,7 @@ import { useSelector } from "react-redux";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
+import Patients from "./pages/Patients";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 
@@ -35,6 +36,10 @@ function App() {
                         <Route
                             path="/dashboard"
                             element={<Dashboard />}
+                        />
+                        <Route
+                            path="/patients"
+                            element={<Patients />}
                         />
                     </Route>
                 </Routes>
