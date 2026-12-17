@@ -31,3 +31,10 @@ export const getPrescriptions = async () => {
     const response = await api.get("/prescriptions");
     return response.data;
 };
+
+
+// Create a new medical record
+export const createMedicalRecord = async (recordData) => {
+    const response = await api.post("/medical-records", recordData);
+    return response.data;
+};
