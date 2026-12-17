@@ -1,4 +1,3 @@
-
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
@@ -230,7 +229,17 @@ const login = async (req, res) => {
     }
 };
 
+// 3. GET CURRENT AUTHENTICATED USER
+const getCurrentUser = (req, res) => {
+    return res.status(200).json({
+        user: req.user
+    });
+};
+
+
+
 module.exports = {
     register,
-    login
+    login,
+    getCurrentUser
 };
