@@ -38,3 +38,10 @@ export const createMedicalRecord = async (recordData) => {
     const response = await api.post("/medical-records", recordData);
     return response.data;
 };
+
+
+// Create a new prescription
+export const createPrescription = async (prescriptionData) => {
+    const response = await api.post("/prescriptions", prescriptionData);
+    return response.data;
+};
