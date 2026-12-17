@@ -9,6 +9,7 @@ import Patients from "./pages/Patients";
 import Doctors from "./pages/Doctors";
 import Appointments from "./pages/Appointments";
 import MedicalRecords from "./pages/MedicalRecords";
+import Prescriptions from "./pages/Prescriptions"; 
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 
@@ -55,6 +56,10 @@ function App() {
                         <Route
                             path="/medical-records"
                             element={<MedicalRecords />}
+                        />
+                        <Route
+                            path="/prescriptions"
+                            element={<Prescriptions />}
                         />
                     </Route>
                 </Routes>

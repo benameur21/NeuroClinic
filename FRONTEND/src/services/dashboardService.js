@@ -25,3 +25,9 @@ export const getMedicalRecords = async () => {
     return response.data;
 };
 
+
+// Get prescriptions accessible to the logged-in user
+export const getPrescriptions = async () => {
+    const response = await api.get("/prescriptions");
+    return response.data;
+};
