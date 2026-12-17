@@ -13,3 +13,9 @@ export const getPatients = async () => {
 
     return response.data;
 };
+
+// Get all users (admin only)
+export const getUsers = async () => {
+    const response = await api.get("/users");
+    return response.data;
+};

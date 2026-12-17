@@ -87,11 +87,6 @@ const navigationByRole = {
             icon: Users
         },
         {
-            name: "Doctors",
-            path: "/doctors",
-            icon: UserRound
-        },
-        {
             name: "Appointments",
             path: "/appointments",
             icon: CalendarDays

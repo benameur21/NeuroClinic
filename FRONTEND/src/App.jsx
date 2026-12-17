@@ -6,6 +6,7 @@ import DashboardLayout from "./components/layout/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Patients from "./pages/Patients";
+import Doctors from "./pages/Doctors";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 
@@ -40,6 +41,10 @@ function App() {
                         <Route
                             path="/patients"
                             element={<Patients />}
+                        />
+                        <Route
+                            path="/doctors"
+                            element={<Doctors />}
                         />
                     </Route>
                 </Routes>
