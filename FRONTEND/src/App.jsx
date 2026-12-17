@@ -1,26 +1,44 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { useSelector } from "react-redux";
+
+
 import DashboardLayout from "./components/layout/DashboardLayout";
 import Dashboard from "./pages/Dashboard";
+import Login from "./pages/Login";
 
-function Home() {
-    return (
-        <div>
-            <h1>Welcome to NeuroClinic</h1>
-            <p>Neurology Clinic Management System</p>
-        </div>
-    );
-}
+import ProtectedRoute from "./routes/ProtectedRoute";
+
+
 
 function App() {
+    const isInitializing = useSelector(
+        (state) => state.auth.isInitializing
+    );
+
     return (
         <BrowserRouter>
-            <Routes>
-                <Route path="/" element={<Home />} />
+            {isInitializing ? (
+                <div className="app-loading" role="status">
+                    <p>Restoring your session...</p>
+                </div>
+            ) : (
+                <Routes>
+                    <Route path="/" element={<Login />} />
 
-                <Route element={<DashboardLayout />}>
-                    <Route path="/dashboard" element={<Dashboard />} />
-                </Route>
-            </Routes>
+                    <Route
+                        element={
+                            <ProtectedRoute>
+                                <DashboardLayout />
+                            </ProtectedRoute>
+                        }
+                    >
+                        <Route
+                            path="/dashboard"
+                            element={<Dashboard />}
+                        />
+                    </Route>
+                </Routes>
+            )}
         </BrowserRouter>
     );
 }

@@ -1,0 +1,15 @@
+import api from "./api";
+
+// Get appointments accessible to the logged-in user
+export const getAppointments = async () => {
+    const response = await api.get("/appointments");
+
+    return response.data;
+};
+
+// Get patients accessible to the logged-in user
+export const getPatients = async () => {
+    const response = await api.get("/patients");
+
+    return response.data;
+};
