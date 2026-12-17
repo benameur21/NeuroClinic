@@ -1,77 +1,137 @@
-import { Users,CalendarDays, Clock,ClipboardCheck} from "lucide-react";
 
-const statistics = [
-    {
-        label: "Registered Patients",
-        value: "248",
-        detail: "Patients in the clinic",
-        icon: Users,
-        className: "patients-stat"
-    },
-    {
-        label: "Today's Consultations",
-        value: "18",
-        detail: "Scheduled for today",
-        icon: CalendarDays,
-        className: "consultations-stat"
-    },
-    {
-        label: "Pending Appointments",
-        value: "06",
-        detail: "Awaiting confirmation",
-        icon: Clock,
-        className: "pending-stat"
-    },
-    {
-        label: "Completed Today",
-        value: "12",
-        detail: "Consultations completed",
-        icon: ClipboardCheck,
-        className: "completed-stat"
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useSelector } from "react-redux";
+
+import {
+    Users,
+    CalendarDays,
+    Clock,
+    ClipboardCheck
+} from "lucide-react";
+
+import {
+    getAppointments,
+    getPatients
+} from "../services/dashboardService";
+
+// Return a local date in YYYY-MM-DD format
+const getDateKey = (dateValue) => {
+    const date = new Date(dateValue);
+
+    if (Number.isNaN(date.getTime())) {
+        return "";
     }
-]
 
-const appointments = [
-    {
-        id: "NC-001",
-        patient: "Sara Trabelsi",
-        patientId: "PAT-001",
-        doctor: "Dr. Ahmed Ben Ali",
-        time: "09:00",
-        reason: "Neurological consultation",
-        status: "Confirmed"
-    },
-    {
-        id: "NC-002",
-        patient: "Youssef Mansour",
-        patientId: "PAT-002",
-        doctor: "Dr. Amira Khalfallah",
-        time: "10:30",
-        reason: "Follow-up examination",
-        status: "Pending"
-    },
-    {
-        id: "NC-003",
-        patient: "Mariam Gharbi",
-        patientId: "PAT-003",
-        doctor: "Dr. Ahmed Ben Ali",
-        time: "11:15",
-        reason: "Headache assessment",
-        status: "Completed"
-    },
-    {
-        id: "NC-004",
-        patient: "Omar Ben Salem",
-        patientId: "PAT-004",
-        doctor: "Dr. Amira Khalfallah",
-        time: "14:00",
-        reason: "Neurological follow-up",
-        status: "Confirmed"
-    }
-];
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
 
+    return `${year}-${month}-${day}`;
+};
 
 function Dashboard() {
+    const user = useSelector((state) => state.auth.user);
+    const role = user?.role;
+
+    const [appointments, setAppointments] = useState([]);
+    const [patients, setPatients] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        const fetchDashboardData = async () => {
+            try {
+                setLoading(true);
+                setError("");
+
+                const [appointmentData, patientData] = await Promise.all([
+                    getAppointments(),
+                    role !== "patient"
+                        ? getPatients()
+                        : Promise.resolve({ patients: [] })
+                ]);
+
+                setAppointments(appointmentData.appointments || []);
+                setPatients(patientData.patients || []);
+            } catch (error) {
+                setError(
+                    error.response?.data?.message ||
+                    "Unable to load dashboard information."
+                );
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        if (role) {
+            fetchDashboardData();
+        }
+    }, [role]);
+
+    const today = getDateKey(new Date());
+
+    const todayAppointments = appointments.filter(
+        (appointment) => getDateKey(appointment.date) === today
+    );
+
+    const pendingAppointments = appointments.filter(
+        (appointment) => appointment.status === "pending"
+    );
+
+    const completedToday = todayAppointments.filter(
+        (appointment) => appointment.status === "completed"
+    );
+
+    const statistics = [
+        {
+            label: role === "patient" ? "My Appointments" : "Registered Patients",
+            value: role === "patient" ? appointments.length : patients.length,
+            detail: role === "patient"
+                ? "Appointments on your account"
+                : "Patients accessible to you",
+            icon: Users,
+            className: "patients-stat"
+        },
+        {
+            label: "Today's Consultations",
+            value: todayAppointments.length,
+            detail: "Scheduled for today",
+            icon: CalendarDays,
+            className: "consultations-stat"
+        },
+        {
+            label: "Pending Appointments",
+            value: pendingAppointments.length,
+            detail: "Awaiting confirmation",
+            icon: Clock,
+            className: "pending-stat"
+        },
+        {
+            label: "Completed Today",
+            value: completedToday.length,
+            detail: "Consultations completed",
+            icon: ClipboardCheck,
+            className: "completed-stat"
+        }
+    ];
+
+    if (loading) {
+        return (
+            <div className="dashboard-page">
+                <p>Loading dashboard...</p>
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="dashboard-page">
+                <p>{error}</p>
+            </div>
+        );
+    }
+
     return (
         <div className="dashboard-page">
             <section className="dashboard-intro">
@@ -100,7 +160,6 @@ function Dashboard() {
                         >
                             <div className="statistic-top">
                                 <span>{statistic.label}</span>
-
                                 <Icon size={21} />
                             </div>
 
@@ -111,7 +170,6 @@ function Dashboard() {
                     );
                 })}
             </section>
-
 
             <section className="appointments-section">
                 <div className="appointments-heading">
@@ -125,9 +183,12 @@ function Dashboard() {
                         <p>Consultations scheduled for today.</p>
                     </div>
 
-                    <button className="view-all-button" type="button">
+                    <Link
+                        to="/appointments"
+                        className="view-all-button"
+                    >
                         View all appointments
-                    </button>
+                    </Link>
                 </div>
 
                 <div className="appointments-table-wrapper">
@@ -143,37 +204,55 @@ function Dashboard() {
                         </thead>
 
                         <tbody>
-                            {appointments.map((appointment) => (
-                                <tr key={appointment.id}>
-                                    <td>
-                                        <div className="patient-cell">
-                                            <strong>{appointment.patient}</strong>
-                                            <span>{appointment.patientId}</span>
-                                        </div>
-                                    </td>
+                            {todayAppointments.length > 0 ? (
+                                todayAppointments.map((appointment) => (
+                                    <tr key={appointment._id}>
+                                        <td>
+                                            <div className="patient-cell">
+                                                <strong>
+                                                    {appointment.patient?.firstName}{" "}
+                                                    {appointment.patient?.lastName}
+                                                </strong>
 
-                                    <td>{appointment.doctor}</td>
+                                                <span>
+                                                    {appointment.patient?.email || "Patient"}
+                                                </span>
+                                            </div>
+                                        </td>
 
-                                    <td className="appointment-time">
-                                        {appointment.time}
-                                    </td>
+                                        <td>
+                                            Dr. {appointment.doctor?.firstName}{" "}
+                                            {appointment.doctor?.lastName}
+                                        </td>
 
-                                    <td>{appointment.reason}</td>
+                                        <td className="appointment-time">
+                                            {appointment.startTime}
+                                        </td>
 
-                                    <td>
-                                        <span
-                                            className={`appointment-status ${appointment.status.toLowerCase()}`}
-                                        >
-                                            {appointment.status}
-                                        </span>
+                                        <td>
+                                            {appointment.reason || "Consultation"}
+                                        </td>
+
+                                        <td>
+                                            <span
+                                                className={`appointment-status ${appointment.status}`}
+                                            >
+                                                {appointment.status}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))
+                            ) : (
+                                <tr>
+                                    <td colSpan="5">
+                                        No appointments scheduled for today.
                                     </td>
                                 </tr>
-                            ))}
+                            )}
                         </tbody>
                     </table>
                 </div>
             </section>
-
         </div>
     );
 }
