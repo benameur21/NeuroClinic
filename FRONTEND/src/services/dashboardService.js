@@ -19,3 +19,9 @@ export const getUsers = async () => {
     return response.data;
 };
 
+// Get medical records accessible to the logged-in user
+export const getMedicalRecords = async () => {
+    const response = await api.get("/medical-records");
+    return response.data;
+};
+
