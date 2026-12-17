@@ -7,6 +7,7 @@ import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Patients from "./pages/Patients";
 import Doctors from "./pages/Doctors";
+import Appointments from "./pages/Appointments";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 
@@ -45,6 +46,10 @@ function App() {
                         <Route
                             path="/doctors"
                             element={<Doctors />}
+                        />
+                        <Route
+                            path="/appointments"
+                            element={<Appointments />}
                         />
                     </Route>
                 </Routes>

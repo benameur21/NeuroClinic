@@ -3,7 +3,6 @@ import api from "./api";
 // Get appointments accessible to the logged-in user
 export const getAppointments = async () => {
     const response = await api.get("/appointments");
-
     return response.data;
 };
 
@@ -19,3 +18,4 @@ export const getUsers = async () => {
     const response = await api.get("/users");
     return response.data;
 };
+
