@@ -1,6 +1,29 @@
-import { Search, Bell, UserRound } from "lucide-react";
+
+import { Search, Bell, UserRound, LogOut } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
+
+import { logout } from "../../features/auth/authSlice";
 
 function Header() {
+    const dispatch = useDispatch();
+    const navigate = useNavigate();
+
+    const user = useSelector((state) => state.auth.user);
+
+    const handleLogout = () => {
+        dispatch(logout());
+        navigate("/");
+    };
+
+    const fullName = user
+        ? `${user.firstName} ${user.lastName}`
+        : "User";
+
+    const role = user?.role
+        ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
+        : "User";
+
     return (
         <header className="dashboard-header">
             <div className="header-title">
@@ -32,10 +55,20 @@ function Header() {
                     </div>
 
                     <div className="profile-info">
-                        <strong>Admin User</strong>
-                        <span>Administrator</span>
+                        <strong>{fullName}</strong>
+                        <span>{role}</span>
                     </div>
                 </div>
+
+                <button
+                    className="logout-button"
+                    type="button"
+                    onClick={handleLogout}
+                    aria-label="Log out"
+                    title="Log out"
+                >
+                    <LogOut size={19} />
+                </button>
             </div>
         </header>
     );
