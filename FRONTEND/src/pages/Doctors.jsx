@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
@@ -10,7 +9,8 @@ import {
     X,
     Save,
     Pencil,
-    Trash2
+    Trash2,
+    AlertTriangle
 } from "lucide-react";
 
 import {
@@ -42,7 +42,9 @@ function Doctors() {
     const [editingDoctorId, setEditingDoctorId] = useState(null);
 
     // Delete doctor
+    const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
 
     // Doctor form
     const [formData, setFormData] = useState({
@@ -68,6 +70,7 @@ function Doctors() {
             );
 
             setDoctors(doctorUsers);
+            setError("");
         } catch (error) {
             setError(
                 error.response?.data?.message ||
@@ -113,6 +116,26 @@ function Doctors() {
             isMounted = false;
         };
     }, []);
+
+    // Close the delete modal with Escape
+    useEffect(() => {
+        if (!showDeleteConfirmation) {
+            return;
+        }
+
+        const handleKeyDown = (event) => {
+            if (event.key === "Escape" && !isDeleting) {
+                setShowDeleteConfirmation(false);
+                setDeleteError("");
+            }
+        };
+
+        document.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [showDeleteConfirmation, isDeleting]);
 
     // Reset the doctor form
     const resetForm = () => {
@@ -183,7 +206,7 @@ function Doctors() {
 
     // Close doctor details
     const handleCloseDetails = () => {
-        if (isDeleting) {
+        if (isDeleting || showDeleteConfirmation) {
             return;
         }
 
@@ -247,36 +270,47 @@ function Doctors() {
         }
     };
 
-    // Delete a doctor
+    // Open the delete confirmation modal
+    const handleOpenDeleteConfirmation = () => {
+        if (!selectedDoctor || !canDeleteDoctor || isDeleting) {
+            return;
+        }
+
+        setDeleteError("");
+        setShowDeleteConfirmation(true);
+    };
+
+    // Close the delete confirmation modal
+    const handleCloseDeleteConfirmation = () => {
+        if (isDeleting) {
+            return;
+        }
+
+        setShowDeleteConfirmation(false);
+        setDeleteError("");
+    };
+
+    // Confirm and delete a doctor
     const handleDeleteDoctor = async () => {
         if (!selectedDoctor || !canDeleteDoctor || isDeleting) {
             return;
         }
 
-        const doctorName = `Dr. ${selectedDoctor.firstName} ${selectedDoctor.lastName}`;
-
-        const confirmed = window.confirm(
-            `Are you sure you want to delete ${doctorName}? This action cannot be undone.`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
         setIsDeleting(true);
-        setError("");
+        setDeleteError("");
         setDetailsError("");
         setSuccessMessage("");
 
         try {
             await deleteDoctor(selectedDoctor._id);
 
+            setShowDeleteConfirmation(false);
             setSelectedDoctor(null);
             setSuccessMessage("Doctor deleted successfully.");
 
             await fetchDoctors();
         } catch (error) {
-            setDetailsError(
+            setDeleteError(
                 error.response?.data?.message ||
                 "Unable to delete doctor."
             );
@@ -428,7 +462,6 @@ function Doctors() {
                             />
                         </div>
 
-                        {/* Password is only required when creating a doctor */}
                         {!isEditing && (
                             <div className="doctor-form-field">
                                 <label htmlFor="doctor-password">
@@ -558,12 +591,16 @@ function Doctors() {
 
             {/* Doctor Details Popup */}
             {selectedDoctor && (
-                <div className="patient-modal-overlay">
+                <div
+                    className="patient-modal-overlay"
+                    onClick={handleCloseDetails}
+                >
                     <div
                         className="patient-modal"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="doctor-details-title"
+                        onClick={(event) => event.stopPropagation()}
                     >
                         <div className="patient-modal-heading">
                             <div>
@@ -578,7 +615,7 @@ function Doctors() {
                                 type="button"
                                 className="patient-modal-close"
                                 onClick={handleCloseDetails}
-                                disabled={isDeleting}
+                                disabled={isDeleting || showDeleteConfirmation}
                                 aria-label="Close doctor details"
                             >
                                 <X size={20} />
@@ -644,7 +681,7 @@ function Doctors() {
                                         type="button"
                                         className="doctors-add-button"
                                         onClick={handleEditDoctor}
-                                        disabled={isDeleting}
+                                        disabled={isDeleting || showDeleteConfirmation}
                                     >
                                         <Pencil size={17} />
                                         Edit Doctor
@@ -655,17 +692,78 @@ function Doctors() {
                                     <button
                                         type="button"
                                         className="patient-delete-button"
-                                        onClick={handleDeleteDoctor}
-                                        disabled={isDeleting}
+                                        onClick={handleOpenDeleteConfirmation}
+                                        disabled={isDeleting || showDeleteConfirmation}
                                     >
                                         <Trash2 size={17} />
-
-                                        {isDeleting
-                                            ? "Deleting..."
-                                            : "Delete Doctor"}
+                                        Delete Doctor
                                     </button>
                                 )}
                             </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Delete Confirmation Modal */}
+            {showDeleteConfirmation && selectedDoctor && (
+                <div
+                    className="doctor-delete-modal-overlay"
+                    onClick={handleCloseDeleteConfirmation}
+                >
+                    <div
+                        className="doctor-delete-modal"
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="doctor-delete-title"
+                        aria-describedby="doctor-delete-description"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className="doctor-delete-icon">
+                            <AlertTriangle size={26} />
+                        </div>
+
+                        <h3 id="doctor-delete-title">
+                            Delete Doctor?
+                        </h3>
+
+                        <p id="doctor-delete-description">
+                            Are you sure you want to delete{" "}
+                            <strong>
+                                Dr. {selectedDoctor.firstName}{" "}
+                                {selectedDoctor.lastName}
+                            </strong>
+                            ? This action cannot be undone.
+                        </p>
+
+                        {deleteError && (
+                            <p className="doctors-error" role="alert">
+                                {deleteError}
+                            </p>
+                        )}
+
+                        <div className="doctor-delete-modal-actions">
+                            <button
+                                type="button"
+                                className="doctor-delete-cancel-button"
+                                onClick={handleCloseDeleteConfirmation}
+                                disabled={isDeleting}
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                className="doctor-delete-confirm-button"
+                                onClick={handleDeleteDoctor}
+                                disabled={isDeleting}
+                            >
+                                <Trash2 size={16} />
+
+                                {isDeleting
+                                    ? "Deleting..."
+                                    : "Delete Doctor"}
+                            </button>
                         </div>
                     </div>
                 </div>

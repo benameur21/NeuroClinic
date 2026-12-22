@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const User = require("../models/User");
@@ -710,10 +709,31 @@ const removePatientFromDoctor = async (req, res) => {
     }
 };
 
+
+
+// 8. GET all doctors
+const getAllDoctors = async (req, res) => {
+    try {
+        const doctors = await User.find({
+            role: "doctor"
+        })
+            .select("firstName lastName email phone specialty");
+
+        return res.status(200).json({
+            count: doctors.length,
+            doctors
+        });
+
+    } catch (error) {
+        return handleError(res, error, "retrieving doctors");
+    }
+};
+
 module.exports = {
     createUser,
     getAllUsers,
     getUserById,
+    getAllDoctors,
     updateUser,
     deleteUser,
     assignPatientToDoctor,

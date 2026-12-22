@@ -7,7 +7,8 @@ const {
     getAllPatients,
     getPatientById,
     updatePatient,
-    deletePatient
+    deletePatient,
+    getMyPatientProfile
 } = require("../controllers/patientController");
 
 const {
@@ -30,6 +31,13 @@ router.get(
     "/",
     authorizeRoles("admin", "doctor", "receptionist"),
     getAllPatients
+);
+
+// GET the logged-in patient's profile
+router.get(
+    "/me",
+    authorizeRoles("patient"),
+    getMyPatientProfile
 );
 
 // GET a patient by ID

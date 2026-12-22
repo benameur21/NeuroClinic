@@ -6,6 +6,48 @@ export const getAppointments = async () => {
     return response.data;
 };
 
+
+// Get one appointment by ID
+export const getAppointmentById = async (appointmentId) => {
+    const response = await api.get(`/appointments/${appointmentId}`);
+    return response.data;
+};
+
+// Create a new appointment
+export const createAppointment = async (appointmentData) => {
+    const response = await api.post("/appointments", appointmentData);
+    return response.data;
+};
+
+// Update an existing appointment
+export const updateAppointment = async (appointmentId, appointmentData) => {
+    const response = await api.put(
+        `/appointments/${appointmentId}`,
+        appointmentData
+    );
+    return response.data;
+};
+
+// Delete an appointment
+export const deleteAppointment = async (appointmentId) => {
+    const response = await api.delete(`/appointments/${appointmentId}`);
+    return response.data;
+};
+
+
+// Get all doctors (admin and receptionist)
+export const getDoctors = async () => {
+    const response = await api.get("/users/doctors");
+    return response.data;
+};
+
+// Get the logged-in patient's profile and assigned doctors
+export const getMyPatientProfile = async () => {
+    const response = await api.get("/patients/me");
+    return response.data;
+};
+
+
 // Get patients accessible to the logged-in user
 export const getPatients = async () => {
     const response = await api.get("/patients");
@@ -90,3 +132,5 @@ export const deleteDoctor = async (doctorId) => {
     const response = await api.delete(`/users/${doctorId}`);
     return response.data;
 };
+
+

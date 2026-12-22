@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
@@ -9,7 +10,8 @@ import {
     X,
     Save,
     Pencil,
-    Trash2
+    Trash2,
+    AlertTriangle
 } from "lucide-react";
 
 import {
@@ -43,7 +45,9 @@ function Patients() {
     const [editingPatientId, setEditingPatientId] = useState(null);
 
     // Delete patient
+    const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
 
     // Patient form
     const [formData, setFormData] = useState({
@@ -64,7 +68,9 @@ function Patients() {
     const fetchPatients = async () => {
         try {
             const data = await getPatients();
+
             setPatients(data.patients || []);
+            setError("");
         } catch (error) {
             setError(
                 error.response?.data?.message ||
@@ -115,6 +121,7 @@ function Patients() {
 
         try {
             const data = await getPatientById(patientId);
+
             setSelectedPatient(data);
         } catch (error) {
             setDetailsError(
@@ -128,6 +135,10 @@ function Patients() {
 
     // Close patient details
     const handleCloseDetails = () => {
+        if (isDeleting || showDeleteConfirmation) {
+            return;
+        }
+
         setSelectedPatient(null);
         setDetailsError("");
         setIsDetailsLoading(false);
@@ -183,36 +194,47 @@ function Patients() {
         setShowForm(true);
     };
 
-    // Delete a patient
+    // Open the delete confirmation popup
+    const handleOpenDeleteConfirmation = () => {
+        if (!selectedPatient || !canDeletePatient || isDeleting) {
+            return;
+        }
+
+        setDeleteError("");
+        setShowDeleteConfirmation(true);
+    };
+
+    // Close the delete confirmation popup
+    const handleCloseDeleteConfirmation = () => {
+        if (isDeleting) {
+            return;
+        }
+
+        setShowDeleteConfirmation(false);
+        setDeleteError("");
+    };
+
+    // Confirm and delete patient
     const handleDeletePatient = async () => {
         if (!selectedPatient || !canDeletePatient || isDeleting) {
             return;
         }
 
-        const patientName = `${selectedPatient.firstName} ${selectedPatient.lastName}`;
-
-        const confirmed = window.confirm(
-            `Are you sure you want to delete ${patientName}? This action cannot be undone.`
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
         setIsDeleting(true);
+        setDeleteError("");
         setError("");
-        setDetailsError("");
         setSuccessMessage("");
 
         try {
             await deletePatient(selectedPatient._id);
 
+            setShowDeleteConfirmation(false);
             setSelectedPatient(null);
             setSuccessMessage("Patient deleted successfully.");
 
             await fetchPatients();
         } catch (error) {
-            setDetailsError(
+            setDeleteError(
                 error.response?.data?.message ||
                 "Unable to delete patient."
             );
@@ -251,15 +273,15 @@ function Patients() {
             };
 
             if (isEditing) {
-                const response = await updatePatient(
+                await updatePatient(
                     editingPatientId,
                     patientData
                 );
 
-                setSelectedPatient(response.patient || null);
                 setSuccessMessage("Patient updated successfully.");
             } else {
                 await createPatient(patientData);
+
                 setSuccessMessage("Patient created successfully.");
             }
 
@@ -288,6 +310,8 @@ function Patients() {
 
     return (
         <div className="patients-page">
+
+            {/* Page Heading */}
             <div className="patients-heading">
                 <div>
                     <h2>Patients</h2>
@@ -300,6 +324,7 @@ function Patients() {
                 </div>
             </div>
 
+            {/* Search and Add Patient */}
             <div className="patients-toolbar">
                 <div className="patients-search">
                     <Search size={18} />
@@ -324,12 +349,14 @@ function Patients() {
                 )}
             </div>
 
+            {/* Success Message */}
             {successMessage && (
                 <p className="patients-success" role="status">
                     {successMessage}
                 </p>
             )}
 
+            {/* Error Message */}
             {error && (
                 <p className="patients-error" role="alert">
                     {error}
@@ -475,6 +502,7 @@ function Patients() {
                             disabled={isSubmitting}
                         >
                             <Save size={17} />
+
                             {isSubmitting
                                 ? "Saving..."
                                 : isEditing
@@ -531,18 +559,23 @@ function Patients() {
 
             {/* Patient Details Popup */}
             {(isDetailsLoading || detailsError || selectedPatient) && (
-                <div className="patient-modal-overlay">
+                <div
+                    className="patient-modal-overlay"
+                    onClick={handleCloseDetails}
+                >
                     <div
                         className="patient-modal"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="patient-details-title"
+                        onClick={(event) => event.stopPropagation()}
                     >
                         <div className="patient-modal-heading">
                             <div>
                                 <h3 id="patient-details-title">
                                     Patient Details
                                 </h3>
+
                                 <p>Complete patient information</p>
                             </div>
 
@@ -551,7 +584,7 @@ function Patients() {
                                 className="patient-modal-close"
                                 onClick={handleCloseDetails}
                                 aria-label="Close patient details"
-                                disabled={isDeleting}
+                                disabled={isDeleting || showDeleteConfirmation}
                             >
                                 <X size={20} />
                             </button>
@@ -647,18 +680,97 @@ function Patients() {
                                         <button
                                             type="button"
                                             className="patient-delete-button"
-                                            onClick={handleDeletePatient}
+                                            onClick={handleOpenDeleteConfirmation}
                                             disabled={isDeleting}
                                         >
                                             <Trash2 size={17} />
-                                            {isDeleting
-                                                ? "Deleting..."
-                                                : "Delete Patient"}
+                                            Delete Patient
                                         </button>
                                     )}
                                 </div>
                             </div>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* Delete Confirmation Popup */}
+            {showDeleteConfirmation && selectedPatient && (
+                <div
+                    className="patient-modal-overlay delete-confirmation-overlay"
+                    onClick={handleCloseDeleteConfirmation}
+                >
+                    <div
+                        className="delete-confirmation-modal"
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="delete-patient-title"
+                        aria-describedby="delete-patient-description"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className="delete-confirmation-icon">
+                            <AlertTriangle size={28} />
+                        </div>
+
+                        <button
+                            type="button"
+                            className="patient-modal-close delete-confirmation-close"
+                            onClick={handleCloseDeleteConfirmation}
+                            disabled={isDeleting}
+                            aria-label="Close confirmation"
+                        >
+                            <X size={20} />
+                        </button>
+
+                        <div className="delete-confirmation-content">
+                            <h3 id="delete-patient-title">
+                                Delete Patient?
+                            </h3>
+
+                            <p id="delete-patient-description">
+                                Are you sure you want to delete{" "}
+                                <strong>
+                                    {selectedPatient.firstName}{" "}
+                                    {selectedPatient.lastName}
+                                </strong>
+                                ? This action cannot be undone.
+                            </p>
+
+                            <p className="delete-confirmation-warning">
+                                <AlertTriangle size={15} />
+                                All deletion restrictions will be checked before proceeding.
+                            </p>
+
+                            {deleteError && (
+                                <p className="patients-error" role="alert">
+                                    {deleteError}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="delete-confirmation-actions">
+                            <button
+                                type="button"
+                                className="patient-cancel-button"
+                                onClick={handleCloseDeleteConfirmation}
+                                disabled={isDeleting}
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                className="patient-delete-button"
+                                onClick={handleDeletePatient}
+                                disabled={isDeleting}
+                            >
+                                <Trash2 size={17} />
+
+                                {isDeleting
+                                    ? "Deleting..."
+                                    : "Yes, Delete Patient"}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

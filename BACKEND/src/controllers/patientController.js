@@ -388,10 +388,54 @@ const deletePatient = async (req, res) => {
     }
 };
 
+
+// Get the logged-in patient's own profile
+const getMyPatientProfile = async (req, res) => {
+    try {
+        const patient = await Patient.findOne({
+            account: req.user._id
+        }).populate(
+            "doctors",
+            "firstName lastName email specialty"
+        );
+
+        if (!patient) {
+            return res.status(404).json({
+                message: "Patient profile not found."
+            });
+        }
+
+        return res.status(200).json({
+            patient
+        });
+
+    } catch (error) {
+        return handleError(res, error, "retrieving patient profile");
+    }
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 module.exports = {
     createPatient,
     getAllPatients,
     getPatientById,
     updatePatient,
-    deletePatient
+    deletePatient,
+    getMyPatientProfile
 };

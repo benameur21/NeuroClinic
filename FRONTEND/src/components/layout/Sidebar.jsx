@@ -111,6 +111,7 @@ function Sidebar() {
     // Get the authenticated user's role from Redux
     const user = useSelector((state) => state.auth.user);
 
+
     const userRole = user?.role || "patient";
 
     // Get the navigation items for this role

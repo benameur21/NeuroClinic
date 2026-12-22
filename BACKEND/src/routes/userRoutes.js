@@ -1,4 +1,3 @@
-
 const express = require("express");
 
 const router = express.Router();
@@ -10,7 +9,8 @@ const {
     updateUser,
     deleteUser,
     assignPatientToDoctor,
-    removePatientFromDoctor
+    removePatientFromDoctor,
+    getAllDoctors
 } = require("../controllers/userController");
 
 const {
@@ -50,6 +50,13 @@ router.delete(
     removePatientFromDoctor
 );
 
+// GET all doctors  
+router.get(
+    "/doctors",
+    authorizeRoles("admin", "receptionist"),
+    getAllDoctors
+);
+
 // GET a user by ID
 router.get(
     "/:id",
@@ -70,5 +77,6 @@ router.delete(
     authorizeRoles("admin"),
     deleteUser
 );
+
 
 module.exports = router;
