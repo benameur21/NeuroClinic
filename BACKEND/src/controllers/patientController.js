@@ -414,23 +414,6 @@ const getMyPatientProfile = async (req, res) => {
     }
 };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 module.exports = {
     createPatient,
     getAllPatients,

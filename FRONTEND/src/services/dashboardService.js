@@ -75,18 +75,41 @@ export const getPrescriptions = async () => {
 };
 
 
+// Create a new prescription
+export const createPrescription = async (prescriptionData) => {
+    const response = await api.post("/prescriptions", prescriptionData);
+    return response.data;
+};
+
 // Create a new medical record
 export const createMedicalRecord = async (recordData) => {
     const response = await api.post("/medical-records", recordData);
     return response.data;
 };
 
-
-// Create a new prescription
-export const createPrescription = async (prescriptionData) => {
-    const response = await api.post("/prescriptions", prescriptionData);
+// Get one medical record by ID
+export const getMedicalRecordById = async (recordId) => {
+    const response = await api.get(`/medical-records/${recordId}`);
     return response.data;
 };
+
+// Update an existing medical record
+export const updateMedicalRecord = async (recordId, recordData) => {
+    const response = await api.put(
+        `/medical-records/${recordId}`,
+        recordData
+    );
+
+    return response.data;
+};
+
+// Delete a medical record
+export const deleteMedicalRecord = async (recordId) => {
+    const response = await api.delete(`/medical-records/${recordId}`);
+    return response.data;
+};
+
+
 
 
 // Get one patient by ID
