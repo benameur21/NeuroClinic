@@ -70,3 +70,23 @@ export const deletePatient = async (patientId) => {
     const response = await api.delete(`/patients/${patientId}`);
     return response.data;
 };
+
+
+// Create a new doctor
+export const createDoctor = async (doctorData) => {
+    const response = await api.post("/users", doctorData);
+    return response.data;
+};
+
+// Update an existing doctor
+export const updateDoctor = async (doctorId, doctorData) => {
+    const response = await api.put(`/users/${doctorId}`, doctorData);
+    return response.data;
+};
+
+
+// Delete an existing doctor
+export const deleteDoctor = async (doctorId) => {
+    const response = await api.delete(`/users/${doctorId}`);
+    return response.data;
+};

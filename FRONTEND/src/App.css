@@ -3082,3 +3082,215 @@
     }
 }
 
+
+
+/* ========================================
+   DOCTOR CREATE FORM
+======================================== */
+
+.doctors-add-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 18px;
+    border: none;
+    border-radius: 8px;
+    background-color: #245b5b;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.doctors-add-button:hover {
+    background-color: #194747;
+}
+
+.doctors-add-button:focus-visible {
+    outline: 2px solid #477d79;
+    outline-offset: 3px;
+}
+
+.doctors-add-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Success message */
+.doctors-success {
+    margin: 16px 0;
+    padding: 12px 15px;
+    border: 1px solid #b9dfd0;
+    border-radius: 8px;
+    background-color: #effaf5;
+    color: #237653;
+    font-size: 14px;
+}
+
+/* Doctor form */
+.doctor-form {
+    margin: 22px 0;
+    padding: 24px;
+    border: 1px solid #e5ebef;
+    border-radius: 12px;
+    background-color: #ffffff;
+    box-shadow: 0 3px 12px rgba(20, 43, 60, 0.04);
+}
+
+.doctor-form-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 24px;
+}
+
+.doctor-form-heading h3 {
+    margin-bottom: 6px;
+    color: #142b3c;
+    font-size: 19px;
+}
+
+.doctor-form-heading p {
+    color: #71808c;
+    font-size: 13px;
+}
+
+/* Form fields */
+.doctor-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.doctor-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.doctor-form-field label {
+    color: #344b5b;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.doctor-form-field input {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1px solid #dce4e9;
+    border-radius: 7px;
+    background-color: #ffffff;
+    color: #142b3c;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.doctor-form-field input:focus {
+    border-color: #477d79;
+    box-shadow: 0 0 0 3px rgba(71, 125, 121, 0.12);
+}
+
+/* Form actions */
+.doctor-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-top: 26px;
+    padding-top: 20px;
+    border-top: 1px solid #edf0f2;
+}
+
+/* Responsive layout */
+@media (max-width: 600px) {
+    .doctor-form {
+        padding: 18px;
+    }
+
+    .doctor-form-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+    }
+
+    .doctor-form-actions {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .doctor-form-actions button {
+        width: 100%;
+    }
+
+    .doctors-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .doctors-add-button {
+        width: 100%;
+    }
+}
+
+/* ========================================
+   DOCTOR DETAILS
+======================================== */
+
+.doctor-card {
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    transition: border-color 0.2s ease,
+                background-color 0.2s ease;
+}
+
+.doctor-card:hover {
+    border-color: #9bc7bf;
+    background-color: #fbfdfd;
+}
+
+.doctor-card:focus-visible {
+    outline: 2px solid #477d79;
+    outline-offset: 3px;
+}
+
+
+.doctor-details-info div {
+    padding: 13px 15px;
+    background-color: #f4f7fa;
+    border-radius: 8px;
+}
+
+.doctor-details-info span {
+    display: block;
+    color: #718096;
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+
+.doctor-details-info p {
+    color: #142b3c;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.doctor-details-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 24px;
+}
+
+.doctor-edit-form {
+    width: 100%;
+    margin-top: 24px;
+    padding-top: 22px;
+    border-top: 1px solid #e5edf0;
+}
+
+.doctor-edit-form .doctor-form-grid {
+    margin-bottom: 22px;
+}
