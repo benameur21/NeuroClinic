@@ -17,7 +17,7 @@ const app = express();
 // Middleware
 const allowedOrigins = [
     "http://localhost:5173",
-    "https://neuro-clinic-c6zll7ri3-islems-projects-8e45d723.vercel.app"
+    "https://neuro-clinic-memn54ouq-islems-projects-8e45d723.vercel.app"
 ];
 
 app.use(cors({
