@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const User = require("../models/User");
@@ -55,6 +56,49 @@ const validateAccount = async (accountId, excludePatientId = null) => {
     }
 
     return null;
+};
+
+// Helper: Validate selected doctors
+const validateDoctors = async (doctorIds) => {
+    if (!Array.isArray(doctorIds)) {
+        return {
+            status: 400,
+            message: "Doctors must be provided as an array"
+        };
+    }
+
+    const uniqueDoctorIds = [...new Set(doctorIds)];
+
+    for (const doctorId of uniqueDoctorIds) {
+        if (!isValidId(doctorId)) {
+            return {
+                status: 400,
+                message: "One or more doctor IDs are invalid"
+            };
+        }
+    }
+
+    if (uniqueDoctorIds.length === 0) {
+        return {
+            doctorIds: []
+        };
+    }
+
+    const doctors = await User.find({
+        _id: { $in: uniqueDoctorIds },
+        role: "doctor"
+    }).select("_id");
+
+    if (doctors.length !== uniqueDoctorIds.length) {
+        return {
+            status: 400,
+            message: "One or more selected doctors do not exist"
+        };
+    }
+
+    return {
+        doctorIds: doctors.map((doctor) => doctor._id)
+    };
 };
 
 // Helper: Handle common errors
@@ -133,7 +177,7 @@ const createPatient = async (req, res) => {
     try {
         const patientData = {};
 
-        // Only accept permitted fields
+        // Only accept permitted patient fields
         allowedFields.forEach((field) => {
             if (req.body[field] !== undefined) {
                 patientData[field] = req.body[field];
@@ -161,7 +205,42 @@ const createPatient = async (req, res) => {
             });
         }
 
+        // Validate selected doctors
+        const doctorValidation = await validateDoctors(
+            req.body.doctors === undefined ? [] : req.body.doctors
+        );
+
+        if (doctorValidation.status) {
+            return res.status(doctorValidation.status).json({
+                message: doctorValidation.message
+            });
+        }
+
+        // Save selected doctors in the Patient document
+        patientData.doctors = doctorValidation.doctorIds;
+
         const patient = await Patient.create(patientData);
+
+        try {
+            // Also add the patient to each selected doctor's patients array
+            if (doctorValidation.doctorIds.length > 0) {
+                await User.updateMany(
+                    {
+                        _id: { $in: doctorValidation.doctorIds },
+                        role: "doctor"
+                    },
+                    {
+                        $addToSet: {
+                            patients: patient._id
+                        }
+                    }
+                );
+            }
+        } catch (error) {
+            // Roll back patient creation if doctor assignment fails
+            await Patient.findByIdAndDelete(patient._id);
+            throw error;
+        }
 
         const populatedPatient = await populatePatient(
             Patient.findById(patient._id)
@@ -387,7 +466,6 @@ const deletePatient = async (req, res) => {
         return handleError(res, error, "deleting patient");
     }
 };
-
 
 // Get the logged-in patient's own profile
 const getMyPatientProfile = async (req, res) => {

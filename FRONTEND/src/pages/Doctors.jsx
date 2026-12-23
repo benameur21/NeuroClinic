@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
@@ -10,14 +11,19 @@ import {
     Save,
     Pencil,
     Trash2,
-    AlertTriangle
+    AlertTriangle,
+    UserPlus,
+    UserMinus
 } from "lucide-react";
 
 import {
     getUsers,
+    getPatients,
     createDoctor,
     updateDoctor,
-    deleteDoctor
+    deleteDoctor,
+    assignPatientToDoctor,
+    removePatientFromDoctor
 } from "../services/dashboardService";
 
 function Doctors() {
@@ -45,6 +51,15 @@ function Doctors() {
     const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState("");
+
+    // Doctor-patient assignment
+    const [patients, setPatients] = useState([]);
+    const [selectedPatientId, setSelectedPatientId] = useState("");
+    const [isLoadingPatients, setIsLoadingPatients] = useState(false);
+    const [isAssigning, setIsAssigning] = useState(false);
+    const [assignmentError, setAssignmentError] = useState("");
+    const [assignmentSuccess, setAssignmentSuccess] = useState("");
+    const [removingPatientId, setRemovingPatientId] = useState(null);
 
     // Doctor form
     const [formData, setFormData] = useState({
@@ -196,22 +211,52 @@ function Doctors() {
         resetForm();
     };
 
-    // View doctor details
-    const handleViewDoctor = (doctor) => {
+    // Load patients and open doctor details
+    const handleViewDoctor = async (doctor) => {
         setSelectedDoctor(doctor);
+
         setDetailsError("");
+        setAssignmentError("");
+        setAssignmentSuccess("");
+        setSelectedPatientId("");
+        setPatients([]);
+
         setError("");
         setSuccessMessage("");
+
+        setIsLoadingPatients(true);
+
+        try {
+            const data = await getPatients();
+
+            setPatients(data.patients || []);
+        } catch (error) {
+            setAssignmentError(
+                error.response?.data?.message ||
+                "Unable to load patients."
+            );
+        } finally {
+            setIsLoadingPatients(false);
+        }
     };
 
     // Close doctor details
     const handleCloseDetails = () => {
-        if (isDeleting || showDeleteConfirmation) {
+        if (
+            isDeleting ||
+            showDeleteConfirmation ||
+            isAssigning ||
+            removingPatientId
+        ) {
             return;
         }
 
         setSelectedDoctor(null);
         setDetailsError("");
+        setAssignmentError("");
+        setAssignmentSuccess("");
+        setSelectedPatientId("");
+        setPatients([]);
     };
 
     // Handle doctor form changes
@@ -270,6 +315,67 @@ function Doctors() {
         }
     };
 
+    // Assign a patient to the selected doctor
+    const handleAssignPatient = async () => {
+        if (!selectedDoctor || !selectedPatientId || isAssigning) {
+            return;
+        }
+
+        setIsAssigning(true);
+        setAssignmentError("");
+        setAssignmentSuccess("");
+
+        try {
+            await assignPatientToDoctor(
+                selectedDoctor._id,
+                selectedPatientId
+            );
+
+            setAssignmentSuccess("Patient assigned successfully.");
+            setSelectedPatientId("");
+
+            const data = await getPatients();
+            setPatients(data.patients || []);
+        } catch (error) {
+            setAssignmentError(
+                error.response?.data?.message ||
+                "Unable to assign patient."
+            );
+        } finally {
+            setIsAssigning(false);
+        }
+    };
+
+    // Remove a patient from the selected doctor
+    const handleRemovePatient = async (patientId) => {
+        if (!selectedDoctor || removingPatientId) {
+            return;
+        }
+
+        setRemovingPatientId(patientId);
+        setAssignmentError("");
+        setAssignmentSuccess("");
+
+        try {
+            await removePatientFromDoctor(
+                selectedDoctor._id,
+                patientId
+            );
+
+            setAssignmentSuccess("Patient removed successfully.");
+
+            const data = await getPatients();
+            setPatients(data.patients || []);
+        } catch (error) {
+            setAssignmentError(
+                error.response?.data?.message ||
+                "Unable to remove patient."
+            );
+        } finally {
+            setRemovingPatientId(null);
+        }
+    };
+
     // Open the delete confirmation modal
     const handleOpenDeleteConfirmation = () => {
         if (!selectedDoctor || !canDeleteDoctor || isDeleting) {
@@ -318,6 +424,28 @@ function Doctors() {
             setIsDeleting(false);
         }
     };
+
+    // Get the selected doctor's assigned patients
+    const assignedPatients = selectedDoctor
+        ? patients.filter((patient) =>
+            (patient.doctors || []).some((doctor) => {
+                const doctorId = doctor?._id || doctor;
+
+                return String(doctorId) === String(selectedDoctor._id);
+            })
+        )
+        : [];
+
+    // Get patients not yet assigned to the selected doctor
+    const availablePatients = selectedDoctor
+        ? patients.filter((patient) =>
+            !(patient.doctors || []).some((doctor) => {
+                const doctorId = doctor?._id || doctor;
+
+                return String(doctorId) === String(selectedDoctor._id);
+            })
+        )
+        : [];
 
     // Filter doctors by name or specialty
     const filteredDoctors = doctors.filter((doctor) => {
@@ -615,7 +743,12 @@ function Doctors() {
                                 type="button"
                                 className="patient-modal-close"
                                 onClick={handleCloseDetails}
-                                disabled={isDeleting || showDeleteConfirmation}
+                                disabled={
+                                    isDeleting ||
+                                    showDeleteConfirmation ||
+                                    isAssigning ||
+                                    Boolean(removingPatientId)
+                                }
                                 aria-label="Close doctor details"
                             >
                                 <X size={20} />
@@ -674,6 +807,158 @@ function Doctors() {
                                 </div>
                             </div>
 
+                            {/* Patient Assignment Section */}
+                            <div className="doctor-assignment-section">
+                                <div className="doctor-assignment-heading">
+                                    <div>
+                                        <h4>Assigned Patients</h4>
+                                        <p>
+                                            Manage patients assigned to this doctor.
+                                        </p>
+                                    </div>
+
+                                    <span className="doctor-assignment-count">
+                                        {assignedPatients.length}
+                                    </span>
+                                </div>
+
+                                {canCreateDoctor && (
+                                    <div className="doctor-assignment-form">
+                                        <label htmlFor="doctor-patient-select">
+                                            Assign a patient
+                                        </label>
+
+                                        <div className="doctor-assignment-controls">
+                                            <select
+                                                id="doctor-patient-select"
+                                                value={selectedPatientId}
+                                                onChange={(event) =>
+                                                    setSelectedPatientId(event.target.value)
+                                                }
+                                                disabled={
+                                                    isLoadingPatients ||
+                                                    isAssigning ||
+                                                    availablePatients.length === 0
+                                                }
+                                            >
+                                                <option value="">
+                                                    {isLoadingPatients
+                                                        ? "Loading patients..."
+                                                        : availablePatients.length === 0
+                                                            ? "No available patients"
+                                                            : "Select a patient"}
+                                                </option>
+
+                                                {availablePatients.map((patient) => (
+                                                    <option
+                                                        key={patient._id}
+                                                        value={patient._id}
+                                                    >
+                                                        {patient.firstName}{" "}
+                                                        {patient.lastName}
+                                                    </option>
+                                                ))}
+                                            </select>
+
+                                            <button
+                                                type="button"
+                                                className="doctors-add-button"
+                                                onClick={handleAssignPatient}
+                                                disabled={
+                                                    !selectedPatientId ||
+                                                    isAssigning ||
+                                                    isLoadingPatients
+                                                }
+                                            >
+                                                <UserPlus size={17} />
+
+                                                {isAssigning
+                                                    ? "Assigning..."
+                                                    : "Assign"}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {assignmentSuccess && (
+                                    <p
+                                        className="doctors-success"
+                                        role="status"
+                                    >
+                                        {assignmentSuccess}
+                                    </p>
+                                )}
+
+                                {assignmentError && (
+                                    <p
+                                        className="doctors-error"
+                                        role="alert"
+                                    >
+                                        {assignmentError}
+                                    </p>
+                                )}
+
+                                {isLoadingPatients ? (
+                                    <p className="doctors-message">
+                                        Loading patients...
+                                    </p>
+                                ) : assignedPatients.length > 0 ? (
+                                    <div className="doctor-assigned-patients">
+                                        {assignedPatients.map((patient) => (
+                                            <div
+                                                className="doctor-assigned-patient"
+                                                key={patient._id}
+                                            >
+                                                <div className="doctor-assigned-patient-info">
+                                                    <div className="doctor-assigned-patient-avatar">
+                                                        <Users size={18} />
+                                                    </div>
+
+                                                    <div>
+                                                        <strong>
+                                                            {patient.firstName}{" "}
+                                                            {patient.lastName}
+                                                        </strong>
+
+                                                        <span>
+                                                            {patient.email || "No email available"}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                {canCreateDoctor && (
+                                                    <button
+                                                        type="button"
+                                                        className="doctor-remove-patient-button"
+                                                        onClick={() =>
+                                                            handleRemovePatient(patient._id)
+                                                        }
+                                                        disabled={
+                                                            Boolean(removingPatientId) ||
+                                                            isAssigning
+                                                        }
+                                                        aria-label={`Remove ${patient.firstName} ${patient.lastName} from this doctor`}
+                                                    >
+                                                        {removingPatientId === patient._id
+                                                            ? "Removing..."
+                                                            : (
+                                                                <>
+                                                                    <UserMinus size={16} />
+                                                                    Remove
+                                                                </>
+                                                            )}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="doctors-message">
+                                        No patients assigned to this doctor yet.
+                                    </p>
+                                )}
+                            </div>
+
                             {/* Edit and Delete Actions */}
                             <div className="patient-form-actions">
                                 {canEditDoctor && (
@@ -681,7 +966,12 @@ function Doctors() {
                                         type="button"
                                         className="doctors-add-button"
                                         onClick={handleEditDoctor}
-                                        disabled={isDeleting || showDeleteConfirmation}
+                                        disabled={
+                                            isDeleting ||
+                                            showDeleteConfirmation ||
+                                            isAssigning ||
+                                            Boolean(removingPatientId)
+                                        }
                                     >
                                         <Pencil size={17} />
                                         Edit Doctor
@@ -693,7 +983,12 @@ function Doctors() {
                                         type="button"
                                         className="patient-delete-button"
                                         onClick={handleOpenDeleteConfirmation}
-                                        disabled={isDeleting || showDeleteConfirmation}
+                                        disabled={
+                                            isDeleting ||
+                                            showDeleteConfirmation ||
+                                            isAssigning ||
+                                            Boolean(removingPatientId)
+                                        }
                                     >
                                         <Trash2 size={17} />
                                         Delete Doctor

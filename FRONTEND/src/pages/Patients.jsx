@@ -11,11 +11,13 @@ import {
     Save,
     Pencil,
     Trash2,
-    AlertTriangle
+    AlertTriangle,
+    Check
 } from "lucide-react";
 
 import {
     getPatients,
+    getDoctors,
     createPatient,
     getPatientById,
     updatePatient,
@@ -34,6 +36,12 @@ function Patients() {
     const [showForm, setShowForm] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [successMessage, setSuccessMessage] = useState("");
+
+    // Doctors available for patient assignment
+    const [doctors, setDoctors] = useState([]);
+    const [selectedDoctorIds, setSelectedDoctorIds] = useState([]);
+    const [isLoadingDoctors, setIsLoadingDoctors] = useState(false);
+    const [doctorSearch, setDoctorSearch] = useState("");
 
     // Patient details
     const [selectedPatient, setSelectedPatient] = useState(null);
@@ -156,16 +164,33 @@ function Patients() {
             address: ""
         });
 
+        setSelectedDoctorIds([]);
+        setDoctorSearch("");
         setIsEditing(false);
         setEditingPatientId(null);
     };
 
     // Open the form to create a patient
-    const handleOpenCreateForm = () => {
+    const handleOpenCreateForm = async () => {
         resetForm();
         setError("");
         setSuccessMessage("");
         setShowForm(true);
+
+        setIsLoadingDoctors(true);
+
+        try {
+            const data = await getDoctors();
+
+            setDoctors(data.doctors || []);
+        } catch (error) {
+            setError(
+                error.response?.data?.message ||
+                "Unable to load doctors."
+            );
+        } finally {
+            setIsLoadingDoctors(false);
+        }
     };
 
     // Open the form to edit a patient
@@ -253,6 +278,28 @@ function Patients() {
         }));
     };
 
+    // Select or deselect a doctor
+    const handleDoctorSelection = (doctorId) => {
+        setSelectedDoctorIds((previousIds) => {
+            if (previousIds.includes(doctorId)) {
+                return previousIds.filter((id) => id !== doctorId);
+            }
+
+            return [...previousIds, doctorId];
+        });
+    };
+
+    // Filter doctors by name or specialty
+    const filteredDoctors = doctors.filter((doctor) => {
+        const fullName =
+            `${doctor.firstName} ${doctor.lastName}`.toLowerCase();
+
+        const specialty = (doctor.specialty || "").toLowerCase();
+        const search = doctorSearch.toLowerCase().trim();
+
+        return fullName.includes(search) || specialty.includes(search);
+    });
+
     // Create or update a patient
     const handleSubmitPatient = async (event) => {
         event.preventDefault();
@@ -280,7 +327,10 @@ function Patients() {
 
                 setSuccessMessage("Patient updated successfully.");
             } else {
-                await createPatient(patientData);
+                await createPatient({
+                    ...patientData,
+                    doctors: selectedDoctorIds
+                });
 
                 setSuccessMessage("Patient created successfully.");
             }
@@ -481,6 +531,121 @@ function Patients() {
                                 onChange={handleChange}
                             />
                         </div>
+
+                        {/* Doctor Assignment - Create Patient Only */}
+                        {!isEditing && (
+                            <div className="patient-form-field patient-form-full">
+                                <div className="doctor-assignment-heading">
+                                    <div>
+                                        <label>Assign Doctors</label>
+                                        <p>
+                                            Select one or more doctors for this patient.
+                                        </p>
+                                    </div>
+
+                                    <span className="doctor-selection-count">
+                                        {selectedDoctorIds.length} selected
+                                    </span>
+                                </div>
+
+                                {isLoadingDoctors ? (
+                                    <p className="patients-message">
+                                        Loading doctors...
+                                    </p>
+                                ) : doctors.length > 0 ? (
+                                    <div className="doctor-assignment-panel">
+
+                                        <div className="doctor-search">
+                                            <Search size={17} />
+
+                                            <input
+                                                type="text"
+                                                placeholder="Search by doctor name or specialty..."
+                                                value={doctorSearch}
+                                                onChange={(event) =>
+                                                    setDoctorSearch(event.target.value)
+                                                }
+                                            />
+
+                                            {doctorSearch && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDoctorSearch("")}
+                                                    aria-label="Clear search"
+                                                >
+                                                    <X size={16} />
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <div className="doctor-selection-list">
+                                            {filteredDoctors.length > 0 ? (
+                                                filteredDoctors.map((doctor) => {
+                                                    const isSelected =
+                                                        selectedDoctorIds.includes(
+                                                            doctor._id
+                                                        );
+
+                                                    return (
+                                                        <label
+                                                            key={doctor._id}
+                                                            className={`doctor-selection-card ${
+                                                                isSelected ? "selected" : ""
+                                                            }`}
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={isSelected}
+                                                                onChange={() =>
+                                                                    handleDoctorSelection(
+                                                                        doctor._id
+                                                                    )
+                                                                }
+                                                            />
+
+                                                            <span className="doctor-selection-checkbox">
+                                                                {isSelected && (
+                                                                    <Check size={15} />
+                                                                )}
+                                                            </span>
+
+                                                            <span className="doctor-selection-avatar">
+                                                                <UserRound size={19} />
+                                                            </span>
+
+                                                            <span className="doctor-selection-info">
+                                                                <strong>
+                                                                    Dr. {doctor.firstName}{" "}
+                                                                    {doctor.lastName}
+                                                                </strong>
+
+                                                                <small>
+                                                                    {doctor.specialty || "General"}
+                                                                </small>
+                                                            </span>
+
+                                                            {isSelected && (
+                                                                <span className="doctor-selected-label">
+                                                                    Selected
+                                                                </span>
+                                                            )}
+                                                        </label>
+                                                    );
+                                                })
+                                            ) : (
+                                                <p className="patients-message">
+                                                    No doctors match your search.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="patients-message">
+                                        No doctors available.
+                                    </p>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <div className="patient-form-actions">
@@ -499,7 +664,7 @@ function Patients() {
                         <button
                             type="submit"
                             className="patients-add-button"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isLoadingDoctors}
                         >
                             <Save size={17} />
 

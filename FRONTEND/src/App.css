@@ -4852,3 +4852,461 @@
         width: 100%;
     }
 }
+
+
+
+/* Doctor - Patient Assignment */
+
+.doctor-assignment-section {
+    margin-top: 24px;
+    padding-top: 22px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.doctor-assignment-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.doctor-assignment-heading h4 {
+    margin: 0 0 5px;
+    font-size: 16px;
+    color: #1f2937;
+}
+
+.doctor-assignment-heading p {
+    margin: 0;
+    color: #6b7280;
+    font-size: 13px;
+}
+
+.doctor-assignment-count {
+    min-width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #eff6ff;
+    color: #2563eb;
+    font-weight: 600;
+}
+
+.doctor-assignment-form {
+    margin-bottom: 18px;
+}
+
+.doctor-assignment-form label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+}
+
+.doctor-assignment-controls {
+    display: flex;
+    gap: 10px;
+}
+
+.doctor-assignment-controls select {
+    flex: 1;
+    min-width: 0;
+    padding: 11px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    color: #374151;
+    font-size: 14px;
+}
+
+.doctor-assignment-controls select:focus {
+    outline: none;
+    border-color: #2563eb;
+}
+
+.doctor-assigned-patients {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.doctor-assigned-patient {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 9px;
+    background: #fafafa;
+}
+
+.doctor-assigned-patient-info {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+}
+
+.doctor-assigned-patient-avatar {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #eff6ff;
+    color: #2563eb;
+}
+
+.doctor-assigned-patient-info > div:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.doctor-assigned-patient-info strong {
+    color: #1f2937;
+    font-size: 14px;
+}
+
+.doctor-assigned-patient-info span {
+    color: #6b7280;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.doctor-remove-patient-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border: 1px solid #fecaca;
+    border-radius: 7px;
+    background: #fff;
+    color: #dc2626;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.doctor-remove-patient-button:hover:not(:disabled) {
+    background: #fef2f2;
+}
+
+.doctor-remove-patient-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+    .doctor-assignment-controls {
+        flex-direction: column;
+    }
+
+    .doctor-assignment-controls button {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .doctor-assigned-patient {
+        align-items: flex-start;
+    }
+
+    .doctor-remove-patient-button {
+        padding: 7px;
+    }
+}
+
+
+/* ========================================
+   PATIENT FORM - DOCTOR SELECTION
+======================================== */
+
+.patient-form .doctor-assignment-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin: 24px 0 16px;
+}
+
+.patient-form .doctor-assignment-heading h4 {
+    margin: 0 0 6px;
+    color: #142b3c;
+    font-size: 16px;
+    font-weight: 650;
+}
+
+.patient-form .doctor-assignment-heading p {
+    margin: 0;
+    color: #778793;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.doctor-selection-count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid #dceae6;
+    border-radius: 20px;
+    background: #e8f3f1;
+    color: #477d79;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* Selection panel */
+
+.doctor-assignment-panel {
+    padding: 16px;
+    border: 1px solid #e1e8ec;
+    border-radius: 10px;
+    background: #fbfdfd;
+}
+
+/* Doctor search */
+
+.doctor-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 43px;
+    margin-bottom: 14px;
+    padding: 0 12px;
+    border: 1px solid #dce5e9;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #82909b;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.doctor-search:focus-within {
+    border-color: #477d79;
+    box-shadow: 0 0 0 3px rgba(71, 125, 121, 0.1);
+}
+
+.doctor-search input {
+    width: 100%;
+    height: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #142b3c;
+    font-family: inherit;
+    font-size: 13px;
+}
+
+.doctor-search input::placeholder {
+    color: #9aa7b1;
+}
+
+.doctor-search button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #82909b;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.doctor-search button:hover {
+    background: #f1f5f6;
+    color: #142b3c;
+}
+
+/* Doctor list */
+
+.doctor-selection-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+.doctor-selection-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.doctor-selection-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.doctor-selection-list::-webkit-scrollbar-thumb {
+    border-radius: 10px;
+    background: #d5e0e2;
+}
+
+.doctor-selection-list::-webkit-scrollbar-thumb:hover {
+    background: #aebfc1;
+}
+
+/* Individual doctor */
+
+.doctor-selection-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid #e5ebef;
+    border-radius: 9px;
+    background: #ffffff;
+    cursor: pointer;
+    transition:
+        border-color 0.2s ease,
+        background-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.doctor-selection-card:hover {
+    border-color: #b5d2cc;
+    background: #fbfdfd;
+}
+
+.doctor-selection-card.selected {
+    border-color: #75aaa0;
+    background: #f0f8f6;
+    box-shadow: 0 0 0 2px rgba(71, 125, 121, 0.07);
+}
+
+/* Hide native checkbox */
+
+.doctor-selection-card input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Custom checkbox */
+
+.doctor-selection-checkbox {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 21px;
+    height: 21px;
+    flex-shrink: 0;
+    border: 1.5px solid #cbd5dc;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #ffffff;
+    transition: all 0.2s ease;
+}
+
+.doctor-selection-card.selected .doctor-selection-checkbox {
+    border-color: #477d79;
+    background: #477d79;
+}
+
+.doctor-selection-card:focus-within {
+    outline: 2px solid #477d79;
+    outline-offset: 3px;
+}
+
+/* Doctor avatar */
+
+.doctor-selection-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #e8f3f1;
+    color: #477d79;
+}
+
+/* Doctor information */
+
+.doctor-selection-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.doctor-selection-info strong {
+    color: #243d4c;
+    font-size: 13px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.doctor-selection-info small {
+    color: #82909b;
+    font-size: 11px;
+}
+
+/* Selected indicator */
+
+.doctor-selected-label {
+    flex-shrink: 0;
+    color: #477d79;
+    font-size: 11px;
+    font-weight: 650;
+}
+
+/* Responsive */
+
+@media (max-width: 600px) {
+    .patient-form .doctor-assignment-heading {
+        align-items: flex-start;
+    }
+
+    .doctor-assignment-panel {
+        padding: 12px;
+    }
+
+    .doctor-selection-card {
+        gap: 9px;
+        padding: 11px;
+    }
+
+    .doctor-selection-avatar {
+        width: 36px;
+        height: 36px;
+    }
+
+    .doctor-selected-label {
+        font-size: 10px;
+    }
+}
+
+@media (max-width: 380px) {
+    .doctor-selection-card {
+        flex-wrap: wrap;
+    }
+
+    .doctor-selected-label {
+        margin-left: auto;
+    }
+}

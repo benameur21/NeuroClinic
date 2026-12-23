@@ -10,8 +10,14 @@ const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Helper: Convert IDs to comparable strings
 const sameId = (id1, id2) => {
-    return id1 && id2 &&
-        id1.toString() === id2.toString();
+    const firstId = id1?._id || id1;
+    const secondId = id2?._id || id2;
+
+    return Boolean(
+        firstId &&
+        secondId &&
+        firstId.toString() === secondId.toString()
+    );
 };
 
 // Helper: Validate appointment time format and order

@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
@@ -19,7 +20,6 @@ import {
     getAppointmentById,
     getPatients,
     getDoctors,
-    getMyPatientProfile,
     createAppointment,
     updateAppointment,
     deleteAppointment
@@ -28,6 +28,9 @@ import {
 function Appointments() {
     const { user } = useSelector((state) => state.auth);
     const role = user?.role;
+
+    const canManageAppointments =
+        role === "admin" || role === "receptionist";
 
     const [appointments, setAppointments] = useState([]);
     const [searchTerm, setSearchTerm] = useState("");
@@ -127,6 +130,10 @@ function Appointments() {
 
     // Open the creation form
     const openCreateForm = async () => {
+        if (!canManageAppointments) {
+            return;
+        }
+
         setError("");
         setFormError("");
         setSuccessMessage("");
@@ -136,33 +143,13 @@ function Appointments() {
         resetForm();
 
         try {
-            if (role === "admin" || role === "receptionist") {
-                const [patientData, doctorData] = await Promise.all([
-                    getPatients(),
-                    getDoctors()
-                ]);
+            const [patientData, doctorData] = await Promise.all([
+                getPatients(),
+                getDoctors()
+            ]);
 
-                setPatients(patientData.patients || []);
-                setDoctors(doctorData.doctors || []);
-            }
-
-            if (role === "doctor") {
-                const patientData = await getPatients();
-
-                setPatients(patientData.patients || []);
-            }
-
-            if (role === "patient") {
-                const profileData = await getMyPatientProfile();
-                const patient = profileData.patient;
-
-                setFormData((previous) => ({
-                    ...previous,
-                    patient: patient._id
-                }));
-
-                setDoctors(patient.doctors || []);
-            }
+            setPatients(patientData.patients || []);
+            setDoctors(doctorData.doctors || []);
 
             setShowForm(true);
         } catch (error) {
@@ -203,7 +190,7 @@ function Appointments() {
 
     // Open the edit form
     const openEditForm = async () => {
-        if (!selectedAppointment) {
+        if (!canManageAppointments || !selectedAppointment) {
             return;
         }
 
@@ -212,18 +199,14 @@ function Appointments() {
         setSuccessMessage("");
 
         try {
-            // Admin and receptionist can edit all appointment fields
-            if (role === "admin" || role === "receptionist") {
-                const [patientData, doctorData] = await Promise.all([
-                    getPatients(),
-                    getDoctors()
-                ]);
+            const [patientData, doctorData] = await Promise.all([
+                getPatients(),
+                getDoctors()
+            ]);
 
-                setPatients(patientData.patients || []);
-                setDoctors(doctorData.doctors || []);
-            }
+            setPatients(patientData.patients || []);
+            setDoctors(doctorData.doctors || []);
 
-            // Save the appointment ID before closing the details popup
             setEditingAppointmentId(selectedAppointment._id);
 
             setFormData({
@@ -253,7 +236,7 @@ function Appointments() {
 
     // Open the delete confirmation modal
     const requestDeleteAppointment = (appointmentId) => {
-        if (role !== "admin" && role !== "receptionist") {
+        if (!canManageAppointments) {
             return;
         }
 
@@ -273,7 +256,11 @@ function Appointments() {
 
     // Confirm and delete appointment
     const confirmDeleteAppointment = async () => {
-        if (!pendingDeleteAppointmentId || deletingAppointmentId) {
+        if (
+            !canManageAppointments ||
+            !pendingDeleteAppointmentId ||
+            deletingAppointmentId
+        ) {
             return;
         }
 
@@ -286,7 +273,6 @@ function Appointments() {
         try {
             await deleteAppointment(appointmentId);
 
-            // Close the details popup if it displays the deleted appointment
             if (selectedAppointment?._id === appointmentId) {
                 closeAppointmentDetails();
             }
@@ -321,30 +307,23 @@ function Appointments() {
     const handleCreateAppointment = async (event) => {
         event.preventDefault();
 
+        if (!canManageAppointments) {
+            return;
+        }
+
         setFormError("");
         setIsSaving(true);
 
         try {
             const appointmentData = {
+                patient: formData.patient,
+                doctor: formData.doctor,
                 date: formData.date,
                 startTime: formData.startTime,
                 endTime: formData.endTime,
                 reason: formData.reason.trim(),
                 notes: formData.notes.trim()
             };
-
-            if (role === "admin" || role === "receptionist") {
-                appointmentData.patient = formData.patient;
-                appointmentData.doctor = formData.doctor;
-            }
-
-            if (role === "doctor") {
-                appointmentData.patient = formData.patient;
-            }
-
-            if (role === "patient") {
-                appointmentData.doctor = formData.doctor;
-            }
 
             await createAppointment(appointmentData);
 
@@ -371,6 +350,10 @@ function Appointments() {
     const handleUpdateAppointment = async (event) => {
         event.preventDefault();
 
+        if (!canManageAppointments) {
+            return;
+        }
+
         setFormError("");
 
         if (!editingAppointmentId) {
@@ -381,27 +364,16 @@ function Appointments() {
         setIsSaving(true);
 
         try {
-            let appointmentData;
-
-            if (role === "doctor") {
-                // Doctors can only update status and notes
-                appointmentData = {
-                    status: formData.status,
-                    notes: formData.notes.trim()
-                };
-            } else {
-                // Admin and receptionist can update all fields
-                appointmentData = {
-                    patient: formData.patient,
-                    doctor: formData.doctor,
-                    date: formData.date,
-                    startTime: formData.startTime,
-                    endTime: formData.endTime,
-                    reason: formData.reason.trim(),
-                    notes: formData.notes.trim(),
-                    status: formData.status
-                };
-            }
+            const appointmentData = {
+                patient: formData.patient,
+                doctor: formData.doctor,
+                date: formData.date,
+                startTime: formData.startTime,
+                endTime: formData.endTime,
+                reason: formData.reason.trim(),
+                notes: formData.notes.trim(),
+                status: formData.status
+            };
 
             await updateAppointment(
                 editingAppointmentId,
@@ -429,6 +401,10 @@ function Appointments() {
 
     // Close the creation or editing form
     const closeForm = () => {
+        if (isSaving) {
+            return;
+        }
+
         setShowForm(false);
         setFormMode("create");
         setEditingAppointmentId(null);
@@ -496,14 +472,16 @@ function Appointments() {
                         <span>{appointments.length} Appointments</span>
                     </div>
 
-                    <button
-                        type="button"
-                        className="appointment-create-button"
-                        onClick={openCreateForm}
-                    >
-                        <Plus size={17} />
-                        New Appointment
-                    </button>
+                    {canManageAppointments && (
+                        <button
+                            type="button"
+                            className="appointment-create-button"
+                            onClick={openCreateForm}
+                        >
+                            <Plus size={17} />
+                            New Appointment
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -514,7 +492,7 @@ function Appointments() {
             )}
 
             {/* Create or edit form */}
-            {showForm && (
+            {showForm && canManageAppointments && (
                 <div className="appointment-form-card">
                     <div className="appointment-form-heading">
                         <div>
@@ -556,142 +534,118 @@ function Appointments() {
                     >
                         <div className="appointment-form-grid">
 
-                            {/* Patient selection */}
-                            {(formMode === "create" &&
-                                (role === "admin" ||
-                                    role === "receptionist" ||
-                                    role === "doctor")) ||
-                                (formMode === "edit" &&
-                                    (role === "admin" || role === "receptionist")) ? (
-                                <div className="appointment-form-group">
-                                    <label htmlFor="appointment-patient">
-                                        Patient
-                                    </label>
+                            <div className="appointment-form-group">
+                                <label htmlFor="appointment-patient">
+                                    Patient
+                                </label>
 
-                                    <select
-                                        id="appointment-patient"
-                                        name="patient"
-                                        value={formData.patient}
-                                        onChange={handleChange}
-                                        required
-                                    >
-                                        <option value="">Select a patient</option>
+                                <select
+                                    id="appointment-patient"
+                                    name="patient"
+                                    value={formData.patient}
+                                    onChange={handleChange}
+                                    required
+                                >
+                                    <option value="">Select a patient</option>
 
-                                        {patients.map((patient) => (
-                                            <option
-                                                key={patient._id}
-                                                value={patient._id}
-                                            >
-                                                {patient.firstName} {patient.lastName}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            ) : null}
+                                    {patients.map((patient) => (
+                                        <option
+                                            key={patient._id}
+                                            value={patient._id}
+                                        >
+                                            {patient.firstName} {patient.lastName}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
 
-                            {/* Doctor selection */}
-                            {(formMode === "create" &&
-                                (role === "admin" ||
-                                    role === "receptionist" ||
-                                    role === "patient")) ||
-                                (formMode === "edit" &&
-                                    (role === "admin" || role === "receptionist")) ? (
-                                <div className="appointment-form-group">
-                                    <label htmlFor="appointment-doctor">
-                                        Doctor
-                                    </label>
+                            <div className="appointment-form-group">
+                                <label htmlFor="appointment-doctor">
+                                    Doctor
+                                </label>
 
-                                    <select
-                                        id="appointment-doctor"
-                                        name="doctor"
-                                        value={formData.doctor}
-                                        onChange={handleChange}
-                                        required
-                                    >
-                                        <option value="">Select a doctor</option>
+                                <select
+                                    id="appointment-doctor"
+                                    name="doctor"
+                                    value={formData.doctor}
+                                    onChange={handleChange}
+                                    required
+                                >
+                                    <option value="">Select a doctor</option>
 
-                                        {doctors.map((doctor) => (
-                                            <option
-                                                key={doctor._id}
-                                                value={doctor._id}
-                                            >
-                                                Dr. {doctor.firstName} {doctor.lastName}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            ) : null}
+                                    {doctors.map((doctor) => (
+                                        <option
+                                            key={doctor._id}
+                                            value={doctor._id}
+                                        >
+                                            Dr. {doctor.firstName} {doctor.lastName}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
 
-                            {/* Date, time and reason */}
-                            {(formMode === "create" ||
-                                role === "admin" ||
-                                role === "receptionist") && (
-                                <>
-                                    <div className="appointment-form-group">
-                                        <label htmlFor="appointment-date">
-                                            Appointment Date
-                                        </label>
+                            <div className="appointment-form-group">
+                                <label htmlFor="appointment-date">
+                                    Appointment Date
+                                </label>
 
-                                        <input
-                                            id="appointment-date"
-                                            type="date"
-                                            name="date"
-                                            value={formData.date}
-                                            onChange={handleChange}
-                                            min={new Date().toISOString().slice(0, 10)}
-                                            required
-                                        />
-                                    </div>
+                                <input
+                                    id="appointment-date"
+                                    type="date"
+                                    name="date"
+                                    value={formData.date}
+                                    onChange={handleChange}
+                                    min={new Date().toISOString().slice(0, 10)}
+                                    required
+                                />
+                            </div>
 
-                                    <div className="appointment-form-group">
-                                        <label htmlFor="appointment-start">
-                                            Start Time
-                                        </label>
+                            <div className="appointment-form-group">
+                                <label htmlFor="appointment-start">
+                                    Start Time
+                                </label>
 
-                                        <input
-                                            id="appointment-start"
-                                            type="time"
-                                            name="startTime"
-                                            value={formData.startTime}
-                                            onChange={handleChange}
-                                            required
-                                        />
-                                    </div>
+                                <input
+                                    id="appointment-start"
+                                    type="time"
+                                    name="startTime"
+                                    value={formData.startTime}
+                                    onChange={handleChange}
+                                    required
+                                />
+                            </div>
 
-                                    <div className="appointment-form-group">
-                                        <label htmlFor="appointment-end">
-                                            End Time
-                                        </label>
+                            <div className="appointment-form-group">
+                                <label htmlFor="appointment-end">
+                                    End Time
+                                </label>
 
-                                        <input
-                                            id="appointment-end"
-                                            type="time"
-                                            name="endTime"
-                                            value={formData.endTime}
-                                            onChange={handleChange}
-                                            required
-                                        />
-                                    </div>
+                                <input
+                                    id="appointment-end"
+                                    type="time"
+                                    name="endTime"
+                                    value={formData.endTime}
+                                    onChange={handleChange}
+                                    required
+                                />
+                            </div>
 
-                                    <div className="appointment-form-group appointment-form-full">
-                                        <label htmlFor="appointment-reason">
-                                            Reason for Consultation
-                                        </label>
+                            <div className="appointment-form-group appointment-form-full">
+                                <label htmlFor="appointment-reason">
+                                    Reason for Consultation
+                                </label>
 
-                                        <input
-                                            id="appointment-reason"
-                                            type="text"
-                                            name="reason"
-                                            placeholder="Enter the reason for the appointment"
-                                            value={formData.reason}
-                                            onChange={handleChange}
-                                            required
-                                        />
-                                    </div>
-                                </>
-                            )}
+                                <input
+                                    id="appointment-reason"
+                                    type="text"
+                                    name="reason"
+                                    placeholder="Enter the reason for the appointment"
+                                    value={formData.reason}
+                                    onChange={handleChange}
+                                    required
+                                />
+                            </div>
 
-                            {/* Status */}
                             {formMode === "edit" && (
                                 <div className="appointment-form-group">
                                     <label htmlFor="appointment-status">
@@ -713,7 +667,6 @@ function Appointments() {
                                 </div>
                             )}
 
-                            {/* Notes */}
                             <div className="appointment-form-group appointment-form-full">
                                 <label htmlFor="appointment-notes">
                                     Additional Notes (Optional)
@@ -874,7 +827,7 @@ function Appointments() {
                                         View Details
                                     </button>
 
-                                    {(role === "admin" || role === "receptionist") && (
+                                    {canManageAppointments && (
                                         <button
                                             type="button"
                                             className="appointment-delete-button"
@@ -1051,10 +1004,9 @@ function Appointments() {
                                     </div>
                                 </div>
 
-                                <div className="appointment-modal-actions">
-                                    {(role === "admin" ||
-                                        role === "receptionist" ||
-                                        role === "doctor") && (
+                                {/* Only admins and receptionists can edit or delete */}
+                                {canManageAppointments && (
+                                    <div className="appointment-modal-actions">
                                         <button
                                             type="button"
                                             className="appointment-edit-button"
@@ -1063,9 +1015,7 @@ function Appointments() {
                                             <Pencil size={16} />
                                             Edit Appointment
                                         </button>
-                                    )}
 
-                                    {(role === "admin" || role === "receptionist") && (
                                         <button
                                             type="button"
                                             className="appointment-delete-button"
@@ -1074,8 +1024,8 @@ function Appointments() {
                                             <Trash2 size={16} />
                                             Delete Appointment
                                         </button>
-                                    )}
-                                </div>
+                                    </div>
+                                )}
                             </>
                         ) : null}
                     </div>
@@ -1083,7 +1033,7 @@ function Appointments() {
             )}
 
             {/* Delete confirmation modal */}
-            {pendingDeleteAppointmentId && (
+            {pendingDeleteAppointmentId && canManageAppointments && (
                 <div
                     className="appointment-confirm-overlay"
                     onClick={cancelDeleteAppointment}

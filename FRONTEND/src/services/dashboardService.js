@@ -181,3 +181,20 @@ export const deleteDoctor = async (doctorId) => {
 };
 
 
+// Assign a patient to a doctor
+export const assignPatientToDoctor = async (doctorId, patientId) => {
+    const response = await api.post(
+        `/users/${doctorId}/patients/${patientId}`
+    );
+
+    return response.data;
+};
+
+// Remove a patient from a doctor
+export const removePatientFromDoctor = async (doctorId, patientId) => {
+    const response = await api.delete(
+        `/users/${doctorId}/patients/${patientId}`
+    );
+
+    return response.data;
+};
