@@ -15,8 +15,19 @@ const authRoutes = require("./routes/authRoutes");
 const app = express();
 
 // Middleware
+const allowedOrigins = [
+    "http://localhost:5173",
+    "https://neuro-clinic-c6zll7ri3-islems-projects-8e45d723.vercel.app"
+];
+
 app.use(cors({
-    origin: "http://localhost:5173"
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error("Not allowed by CORS"));
+    }
 }));
 
 app.use(express.json());
