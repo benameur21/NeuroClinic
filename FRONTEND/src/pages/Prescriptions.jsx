@@ -13,13 +13,18 @@ import {
     Plus,
     X,
     Save,
-    Trash2
+    Trash2,
+    Eye,
+    Pencil
 } from "lucide-react";
 
 import {
     getPrescriptions,
+    getPrescriptionById,
     getMedicalRecords,
-    createPrescription
+    createPrescription,
+    updatePrescription,
+    deletePrescription
 } from "../services/dashboardService";
 
 function Prescriptions() {
@@ -32,10 +37,22 @@ function Prescriptions() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState("");
 
-    const [showCreateForm, setShowCreateForm] = useState(false);
+    // Create and edit form
+    const [showForm, setShowForm] = useState(false);
+    const [editingPrescription, setEditingPrescription] = useState(null);
     const [isSaving, setIsSaving] = useState(false);
     const [formError, setFormError] = useState("");
     const [successMessage, setSuccessMessage] = useState("");
+
+    // Details modal
+    const [selectedPrescription, setSelectedPrescription] = useState(null);
+    const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+    const [detailsError, setDetailsError] = useState("");
+
+    // Delete confirmation
+    const [prescriptionToDelete, setPrescriptionToDelete] = useState(null);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
 
     const [formData, setFormData] = useState({
         medicalRecord: "",
@@ -54,8 +71,15 @@ function Prescriptions() {
     const canCreate =
         user?.role === "admin" || user?.role === "doctor";
 
+    const canEdit =
+        user?.role === "admin" || user?.role === "doctor";
+
+    const canDelete = user?.role === "admin";
+
     // Load prescriptions and medical records
     useEffect(() => {
+        let isMounted = true;
+
         const fetchPageData = async () => {
             try {
                 const [prescriptionsData, recordsData] = await Promise.all([
@@ -63,20 +87,63 @@ function Prescriptions() {
                     getMedicalRecords()
                 ]);
 
-                setPrescriptions(prescriptionsData.prescriptions || []);
-                setMedicalRecords(recordsData.medicalRecords || []);
+                if (isMounted) {
+                    setPrescriptions(prescriptionsData.prescriptions || []);
+                    setMedicalRecords(recordsData.medicalRecords || []);
+                    setError("");
+                }
             } catch (error) {
-                setError(
-                    error.response?.data?.message ||
-                    "Unable to load prescriptions."
-                );
+                if (isMounted) {
+                    setError(
+                        error.response?.data?.message ||
+                        "Unable to load prescriptions."
+                    );
+                }
             } finally {
-                setIsLoading(false);
+                if (isMounted) {
+                    setIsLoading(false);
+                }
             }
         };
 
         fetchPageData();
+
+        return () => {
+            isMounted = false;
+        };
     }, []);
+
+    // Refresh prescriptions
+    const refreshPrescriptions = async () => {
+        const data = await getPrescriptions();
+        setPrescriptions(data.prescriptions || []);
+    };
+
+    // Format dates for display
+    const formatDate = (date) => {
+        if (!date) return "Not specified";
+
+        return new Date(date).toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric"
+        });
+    };
+
+    // Format a date for the date input
+    const formatDateForInput = (date) => {
+        if (!date) return "";
+
+        const parsedDate = new Date(date);
+
+        if (Number.isNaN(parsedDate.getTime())) return "";
+
+        const year = parsedDate.getFullYear();
+        const month = String(parsedDate.getMonth() + 1).padStart(2, "0");
+        const day = String(parsedDate.getDate()).padStart(2, "0");
+
+        return `${year}-${month}-${day}`;
+    };
 
     // Search prescriptions
     const filteredPrescriptions = prescriptions.filter((prescription) => {
@@ -105,17 +172,6 @@ function Prescriptions() {
             medicationNames.toLowerCase().includes(searchValue)
         );
     });
-
-    // Format dates
-    const formatDate = (date) => {
-        if (!date) return "Not specified";
-
-        return new Date(date).toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric"
-        });
-    };
 
     // Update general form fields
     const handleFormChange = (event) => {
@@ -182,17 +238,66 @@ function Prescriptions() {
                 }
             ]
         });
+
+        setEditingPrescription(null);
     };
 
     // Close form
     const handleCloseForm = () => {
-        setShowCreateForm(false);
+        if (isSaving) return;
+
+        setShowForm(false);
         setFormError("");
         resetForm();
     };
 
-    // Create prescription
-    const handleCreatePrescription = async (event) => {
+    // Open create form
+    const handleOpenCreateForm = () => {
+        resetForm();
+        setFormError("");
+        setSuccessMessage("");
+        setShowForm(true);
+        setSelectedPrescription(null);
+    };
+
+    // Open edit form
+    const handleOpenEditForm = (prescription) => {
+        const medicalRecordId =
+            prescription.medicalRecord?._id ||
+            prescription.medicalRecord ||
+            "";
+
+        setEditingPrescription(prescription);
+
+        setFormData({
+            medicalRecord: medicalRecordId,
+            issueDate: formatDateForInput(prescription.issueDate),
+            instructions: prescription.instructions || "",
+            medications: prescription.medications?.length
+                ? prescription.medications.map((medication) => ({
+                    name: medication.name || "",
+                    dosage: medication.dosage || "",
+                    frequency: medication.frequency || "",
+                    duration: medication.duration || ""
+                }))
+                : [
+                    {
+                        name: "",
+                        dosage: "",
+                        frequency: "",
+                        duration: ""
+                    }
+                ]
+        });
+
+        setFormError("");
+        setSuccessMessage("");
+        setShowForm(true);
+        setSelectedPrescription(null);
+    };
+
+    // Create or update prescription
+    const handleSubmitPrescription = async (event) => {
         event.preventDefault();
 
         setFormError("");
@@ -207,38 +312,147 @@ function Prescriptions() {
             return;
         }
 
+        const medications = formData.medications.map((medication) => ({
+            name: medication.name.trim(),
+            dosage: medication.dosage.trim(),
+            frequency: medication.frequency.trim(),
+            duration: medication.duration.trim()
+        }));
+
+        if (
+            medications.some((medication) =>
+                !medication.name ||
+                !medication.dosage ||
+                !medication.frequency ||
+                !medication.duration
+            )
+        ) {
+            setFormError("Please complete all medication fields.");
+            return;
+        }
+
         const prescriptionData = {
-            medicalRecord: selectedRecord._id,
             issueDate: formData.issueDate,
-            instructions: formData.instructions,
-            medications: formData.medications
+            instructions: formData.instructions.trim(),
+            medications
         };
+
+        // Only admins can change the linked medical record.
+        if (!editingPrescription || user?.role === "admin") {
+            prescriptionData.medicalRecord = selectedRecord._id;
+        }
 
         try {
             setIsSaving(true);
 
-            await createPrescription(prescriptionData);
+            if (editingPrescription) {
+                await updatePrescription(
+                    editingPrescription._id,
+                    prescriptionData
+                );
 
-            setSuccessMessage("Prescription created successfully!");
+                setSuccessMessage("Prescription updated successfully!");
+            } else {
+                await createPrescription({
+                    ...prescriptionData,
+                    medicalRecord: selectedRecord._id
+                });
 
-            handleCloseForm();
+                setSuccessMessage("Prescription created successfully!");
+            }
 
-            // Refresh prescriptions
-            const data = await getPrescriptions();
-            setPrescriptions(data.prescriptions || []);
+            setShowForm(false);
+            resetForm();
 
+            await refreshPrescriptions();
         } catch (error) {
             setFormError(
                 error.response?.data?.message ||
-                "Unable to create prescription."
+                `Unable to ${editingPrescription ? "update" : "create"} prescription.`
             );
         } finally {
             setIsSaving(false);
         }
     };
 
-    // Exclude medical records that already have prescriptions
+    // View prescription details
+    const handleOpenDetails = async (prescriptionId) => {
+        setSelectedPrescription(null);
+        setDetailsError("");
+        setIsLoadingDetails(true);
+
+        try {
+            const data = await getPrescriptionById(prescriptionId);
+
+            setSelectedPrescription(data.prescription || data);
+        } catch (error) {
+            setDetailsError(
+                error.response?.data?.message ||
+                "Unable to load prescription details."
+            );
+        } finally {
+            setIsLoadingDetails(false);
+        }
+    };
+
+    // Close details modal
+    const handleCloseDetails = () => {
+        if (isLoadingDetails) return;
+
+        setSelectedPrescription(null);
+        setDetailsError("");
+    };
+
+    // Open delete confirmation
+    const handleOpenDeleteModal = (prescription) => {
+        setPrescriptionToDelete(prescription);
+        setDeleteError("");
+    };
+
+    // Close delete confirmation
+    const handleCloseDeleteModal = () => {
+        if (isDeleting) return;
+
+        setPrescriptionToDelete(null);
+        setDeleteError("");
+    };
+
+    // Delete prescription
+    const handleDeletePrescription = async () => {
+        if (!prescriptionToDelete) return;
+
+        try {
+            setIsDeleting(true);
+            setDeleteError("");
+
+            await deletePrescription(prescriptionToDelete._id);
+
+            setPrescriptionToDelete(null);
+            setSuccessMessage("Prescription deleted successfully!");
+
+            await refreshPrescriptions();
+        } catch (error) {
+            setDeleteError(
+                error.response?.data?.message ||
+                "Unable to delete prescription."
+            );
+        } finally {
+            setIsDeleting(false);
+        }
+    };
+
+    // Exclude medical records that already have prescriptions.
+    // Keep the current record available when editing.
     const availableMedicalRecords = medicalRecords.filter((record) => {
+        const isCurrentRecord =
+            editingPrescription &&
+            (
+                editingPrescription.medicalRecord?._id ||
+                editingPrescription.medicalRecord
+            ) === record._id;
+
+        if (isCurrentRecord) return true;
+
         return !prescriptions.some((prescription) => {
             const prescriptionRecordId =
                 prescription.medicalRecord?._id ||
@@ -256,6 +470,7 @@ function Prescriptions() {
     return (
         <div className="prescriptions-page">
 
+            {/* PAGE HEADING */}
             <div className="prescriptions-heading">
                 <div>
                     <h2>Prescriptions</h2>
@@ -272,11 +487,7 @@ function Prescriptions() {
                         <button
                             type="button"
                             className="prescription-create-button"
-                            onClick={() => {
-                                setFormError("");
-                                setSuccessMessage("");
-                                setShowCreateForm(true);
-                            }}
+                            onClick={handleOpenCreateForm}
                         >
                             <Plus size={18} />
                             New Prescription
@@ -291,15 +502,22 @@ function Prescriptions() {
                 </p>
             )}
 
-            {/* CREATE PRESCRIPTION FORM */}
-            {showCreateForm && (
+            {/* CREATE / EDIT FORM */}
+            {showForm && (
                 <div className="prescription-form-card">
 
                     <div className="prescription-form-heading">
                         <div>
-                            <h3>New Prescription</h3>
+                            <h3>
+                                {editingPrescription
+                                    ? "Edit Prescription"
+                                    : "New Prescription"}
+                            </h3>
+
                             <p>
-                                Select a medical record and add prescribed medications.
+                                {editingPrescription
+                                    ? "Update the prescription and its medications."
+                                    : "Select a medical record and add prescribed medications."}
                             </p>
                         </div>
 
@@ -308,6 +526,7 @@ function Prescriptions() {
                             className="prescription-close-button"
                             onClick={handleCloseForm}
                             aria-label="Close form"
+                            disabled={isSaving}
                         >
                             <X size={20} />
                         </button>
@@ -315,46 +534,64 @@ function Prescriptions() {
 
                     <form
                         className="prescription-form"
-                        onSubmit={handleCreatePrescription}
+                        onSubmit={handleSubmitPrescription}
                     >
 
+                        {/* MEDICAL RECORD */}
                         <div className="prescription-form-group full-width">
                             <label htmlFor="medicalRecord">
                                 Medical Record *
                             </label>
 
-                            <select
-                                id="medicalRecord"
-                                name="medicalRecord"
-                                value={formData.medicalRecord}
-                                onChange={handleFormChange}
-                                required
-                            >
-                                <option value="">
-                                    Select a medical record
-                                </option>
+                            {editingPrescription && user?.role === "doctor" ? (
+                                <div className="prescription-selected-record">
+                                    <div>
+                                        <FileText size={18} />
+                                        <span>
+                                            {selectedRecord?.diagnosis || "Medical record"}
+                                        </span>
+                                    </div>
 
-                                {availableMedicalRecords.map((record) => (
-                                    <option
-                                        key={record._id}
-                                        value={record._id}
-                                    >
-                                        {record.diagnosis} - {
-                                            record.patient
-                                                ? `${record.patient.firstName} ${record.patient.lastName}`
-                                                : "Unknown patient"
-                                        }
+                                    <small>
+                                        Doctors cannot change the linked medical record.
+                                    </small>
+                                </div>
+                            ) : (
+                                <select
+                                    id="medicalRecord"
+                                    name="medicalRecord"
+                                    value={formData.medicalRecord}
+                                    onChange={handleFormChange}
+                                    required
+                                >
+                                    <option value="">
+                                        Select a medical record
                                     </option>
-                                ))}
-                            </select>
 
-                            {availableMedicalRecords.length === 0 && (
-                                <small>
-                                    No medical records are available for a new prescription.
-                                </small>
+                                    {availableMedicalRecords.map((record) => (
+                                        <option
+                                            key={record._id}
+                                            value={record._id}
+                                        >
+                                            {record.diagnosis} - {
+                                                record.patient
+                                                    ? `${record.patient.firstName} ${record.patient.lastName}`
+                                                    : "Unknown patient"
+                                            }
+                                        </option>
+                                    ))}
+                                </select>
                             )}
+
+                            {!editingPrescription &&
+                                availableMedicalRecords.length === 0 && (
+                                    <small>
+                                        No medical records are available for a new prescription.
+                                    </small>
+                                )}
                         </div>
 
+                        {/* SELECTED RECORD INFORMATION */}
                         {selectedRecord && (
                             <div className="prescription-selected-record">
                                 <div>
@@ -385,14 +622,13 @@ function Prescriptions() {
                                     <FileText size={18} />
                                     <span>
                                         Diagnosis:{" "}
-                                        <strong>
-                                            {selectedRecord.diagnosis}
-                                        </strong>
+                                        <strong>{selectedRecord.diagnosis}</strong>
                                     </span>
                                 </div>
                             </div>
                         )}
 
+                        {/* ISSUE DATE */}
                         <div className="prescription-form-group">
                             <label htmlFor="issueDate">
                                 Issue Date *
@@ -524,6 +760,7 @@ function Prescriptions() {
                             ))}
                         </div>
 
+                        {/* INSTRUCTIONS */}
                         <div className="prescription-form-group full-width">
                             <label htmlFor="instructions">
                                 Instructions
@@ -560,11 +797,18 @@ function Prescriptions() {
                                 className="prescription-save-button"
                                 disabled={
                                     isSaving ||
-                                    availableMedicalRecords.length === 0
+                                    (
+                                        !editingPrescription &&
+                                        availableMedicalRecords.length === 0
+                                    )
                                 }
                             >
                                 <Save size={17} />
-                                {isSaving ? "Saving..." : "Save Prescription"}
+                                {isSaving
+                                    ? "Saving..."
+                                    : editingPrescription
+                                        ? "Update Prescription"
+                                        : "Save Prescription"}
                             </button>
                         </div>
 
@@ -674,16 +918,12 @@ function Prescriptions() {
                                                     <div className="medication-info">
                                                         <div>
                                                             <Clock size={14} />
-                                                            <span>
-                                                                {medication.frequency}
-                                                            </span>
+                                                            <span>{medication.frequency}</span>
                                                         </div>
 
                                                         <div>
                                                             <CalendarDays size={14} />
-                                                            <span>
-                                                                {medication.duration}
-                                                            </span>
+                                                            <span>{medication.duration}</span>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -701,6 +941,48 @@ function Prescriptions() {
                                             <p>{prescription.instructions}</p>
                                         </div>
                                     )}
+
+                                    {/* CRUD ACTIONS */}
+                                    <div className="prescription-actions">
+
+                                        <button
+                                            type="button"
+                                            className="prescription-view-button"
+                                            onClick={() =>
+                                                handleOpenDetails(prescription._id)
+                                            }
+                                        >
+                                            <Eye size={16} />
+                                            View Details
+                                        </button>
+
+                                        {canEdit && (
+                                            <button
+                                                type="button"
+                                                className="prescription-edit-button"
+                                                onClick={() =>
+                                                    handleOpenEditForm(prescription)
+                                                }
+                                            >
+                                                <Pencil size={16} />
+                                                Edit
+                                            </button>
+                                        )}
+
+                                        {canDelete && (
+                                            <button
+                                                type="button"
+                                                className="prescription-delete-button"
+                                                onClick={() =>
+                                                    handleOpenDeleteModal(prescription)
+                                                }
+                                            >
+                                                <Trash2 size={16} />
+                                                Delete
+                                            </button>
+                                        )}
+
+                                    </div>
                                 </div>
                             );
                         })
@@ -711,6 +993,222 @@ function Prescriptions() {
                     )}
                 </div>
             )}
+
+            {/* DETAILS MODAL */}
+            {(isLoadingDetails || selectedPrescription || detailsError) && (
+                <div className="prescription-modal-overlay">
+                    <div
+                        className="prescription-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="prescription-details-title"
+                    >
+                        <div className="prescription-modal-heading">
+                            <div>
+                                <h3 id="prescription-details-title">
+                                    Prescription Details
+                                </h3>
+                                <p>Complete prescription information</p>
+                            </div>
+
+                            <button
+                                type="button"
+                                className="prescription-close-button"
+                                onClick={handleCloseDetails}
+                                disabled={isLoadingDetails}
+                                aria-label="Close details"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        {isLoadingDetails && (
+                            <p className="prescriptions-message">
+                                Loading prescription details...
+                            </p>
+                        )}
+
+                        {detailsError && (
+                            <p className="prescriptions-error" role="alert">
+                                {detailsError}
+                            </p>
+                        )}
+
+                        {selectedPrescription && (
+                            <div className="prescription-details-content">
+                                <div className="prescription-details-grid">
+                                    <div className="prescription-info-item">
+                                        <span>Patient</span>
+                                        <strong>
+                                            {selectedPrescription.medicalRecord?.patient
+                                                ? `${selectedPrescription.medicalRecord.patient.firstName} ${selectedPrescription.medicalRecord.patient.lastName}`
+                                                : "Unknown patient"}
+                                        </strong>
+                                    </div>
+
+                                    <div className="prescription-info-item">
+                                        <span>Doctor</span>
+                                        <strong>
+                                            {selectedPrescription.medicalRecord?.doctor
+                                                ? `Dr. ${selectedPrescription.medicalRecord.doctor.firstName} ${selectedPrescription.medicalRecord.doctor.lastName}`
+                                                : "Unknown doctor"}
+                                        </strong>
+                                    </div>
+
+                                    <div className="prescription-info-item">
+                                        <span>Diagnosis</span>
+                                        <strong>
+                                            {selectedPrescription.medicalRecord?.diagnosis || "Not specified"}
+                                        </strong>
+                                    </div>
+
+                                    <div className="prescription-info-item">
+                                        <span>Issue Date</span>
+                                        <strong>
+                                            {formatDate(selectedPrescription.issueDate)}
+                                        </strong>
+                                    </div>
+                                </div>
+
+                                <div className="prescription-detail-section">
+                                    <h4>
+                                        <Pill size={17} />
+                                        Prescribed Medications
+                                    </h4>
+
+                                    {(selectedPrescription.medications || []).map(
+                                        (medication, index) => (
+                                            <div
+                                                className="prescription-detail-medication"
+                                                key={index}
+                                            >
+                                                <strong>
+                                                    {index + 1}. {medication.name}
+                                                </strong>
+
+                                                <p>
+                                                    <span>Dosage:</span> {medication.dosage}
+                                                </p>
+
+                                                <p>
+                                                    <span>Frequency:</span> {medication.frequency}
+                                                </p>
+
+                                                <p>
+                                                    <span>Duration:</span> {medication.duration}
+                                                </p>
+                                            </div>
+                                        )
+                                    )}
+                                </div>
+
+                                <div className="prescription-detail-section">
+                                    <h4>
+                                        <FileText size={17} />
+                                        Instructions
+                                    </h4>
+
+                                    <p>
+                                        {selectedPrescription.instructions ||
+                                            "No additional instructions."}
+                                    </p>
+                                </div>
+
+                                {selectedPrescription.medicalRecord?.appointment && (
+                                    <div className="prescription-detail-section">
+                                        <h4>Related Appointment</h4>
+
+                                        <p>
+                                            Date: {formatDate(
+                                                selectedPrescription.medicalRecord.appointment.date
+                                            )}
+                                        </p>
+
+                                        <p>
+                                            Time: {
+                                                selectedPrescription.medicalRecord.appointment.startTime ||
+                                                "Not specified"
+                                            }
+                                        </p>
+
+                                        <p>
+                                            Reason: {
+                                                selectedPrescription.medicalRecord.appointment.reason ||
+                                                "Not specified"
+                                            }
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="prescription-modal-actions">
+                            <button
+                                type="button"
+                                className="prescription-cancel-button"
+                                onClick={handleCloseDetails}
+                                disabled={isLoadingDetails}
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* DELETE CONFIRMATION MODAL */}
+            {prescriptionToDelete && (
+                <div className="prescription-modal-overlay">
+                    <div
+                        className="prescription-modal prescription-delete-modal"
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="prescription-delete-title"
+                        aria-describedby="prescription-delete-description"
+                    >
+                        <div className="prescription-delete-icon">
+                            <Trash2 size={25} />
+                        </div>
+
+                        <h3 id="prescription-delete-title">
+                            Delete Prescription?
+                        </h3>
+
+                        <p id="prescription-delete-description">
+                            Are you sure you want to delete this prescription?
+                            This action cannot be undone.
+                        </p>
+
+                        {deleteError && (
+                            <p className="prescriptions-error" role="alert">
+                                {deleteError}
+                            </p>
+                        )}
+
+                        <div className="prescription-modal-actions">
+                            <button
+                                type="button"
+                                className="prescription-cancel-button"
+                                onClick={handleCloseDeleteModal}
+                                disabled={isDeleting}
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                className="prescription-confirm-delete-button"
+                                onClick={handleDeletePrescription}
+                                disabled={isDeleting}
+                            >
+                                <Trash2 size={16} />
+                                {isDeleting ? "Deleting..." : "Delete"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
         </div>
     );
 }

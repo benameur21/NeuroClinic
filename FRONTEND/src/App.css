@@ -4506,3 +4506,349 @@
         padding: 13px;
     }
 }
+
+
+
+/* ========================================
+   PRESCRIPTIONS CRUD
+======================================== */
+
+/* Card action buttons */
+
+.prescription-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid #edf1f5;
+}
+
+.prescription-view-button,
+.prescription-edit-button,
+.prescription-delete-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 9px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.prescription-view-button {
+    color: #245b5b;
+    background: #e8f3f1;
+    border: 1px solid #d5e9e5;
+}
+
+.prescription-view-button:hover {
+    background: #d9ebe7;
+}
+
+.prescription-edit-button {
+    color: #ffffff;
+    background: #245b5b;
+    border: 1px solid #245b5b;
+}
+
+.prescription-edit-button:hover {
+    background: #194747;
+    border-color: #194747;
+}
+
+.prescription-delete-button {
+    color: #c03939;
+    background: #fff5f5;
+    border: 1px solid #f0caca;
+}
+
+.prescription-delete-button:hover {
+    background: #ffe8e8;
+    border-color: #e5aaaa;
+}
+
+.prescription-view-button:focus-visible,
+.prescription-edit-button:focus-visible,
+.prescription-delete-button:focus-visible {
+    outline: 3px solid rgba(69, 196, 176, 0.4);
+    outline-offset: 3px;
+}
+
+/* Modal overlay */
+
+.prescription-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(12, 29, 43, 0.6);
+    backdrop-filter: blur(4px);
+    animation: prescriptionFadeIn 0.2s ease;
+}
+
+/* Modal container */
+
+.prescription-modal {
+    position: relative;
+    width: 100%;
+    max-width: 650px;
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 28px;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(15, 35, 50, 0.22);
+    animation: prescriptionModalIn 0.25s ease;
+}
+
+.prescription-modal-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 24px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #edf1f5;
+}
+
+.prescription-modal-heading h3 {
+    margin-bottom: 6px;
+    color: #142b3c;
+    font-size: 20px;
+}
+
+.prescription-modal-heading p {
+    color: #71808d;
+    font-size: 13px;
+}
+
+/* Details content */
+
+.prescription-details-content {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.prescription-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+}
+
+.prescription-info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 14px;
+    background: #f7fafc;
+    border: 1px solid #edf1f5;
+    border-radius: 9px;
+    min-width: 0;
+}
+
+.prescription-info-item span {
+    color: #8996a5;
+    font-size: 12px;
+}
+
+.prescription-info-item strong {
+    color: #142b3c;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.prescription-detail-section {
+    padding-top: 17px;
+    border-top: 1px solid #edf1f5;
+}
+
+.prescription-detail-section h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 13px;
+    color: #477d79;
+    font-size: 14px;
+}
+
+.prescription-detail-section > p {
+    margin-bottom: 8px;
+    color: #536273;
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.prescription-detail-medication {
+    margin-bottom: 12px;
+    padding: 14px;
+    background: #f7fafc;
+    border: 1px solid #edf1f5;
+    border-radius: 9px;
+}
+
+.prescription-detail-medication strong {
+    display: block;
+    margin-bottom: 10px;
+    color: #142b3c;
+    font-size: 14px;
+}
+
+.prescription-detail-medication p {
+    margin-top: 6px;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.prescription-detail-medication p span {
+    color: #245b5b;
+    font-weight: 600;
+}
+
+/* Modal actions */
+
+.prescription-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 25px;
+    padding-top: 18px;
+    border-top: 1px solid #edf1f5;
+}
+
+.prescription-modal-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Delete confirmation modal */
+
+.prescription-delete-modal {
+    max-width: 440px;
+    text-align: center;
+    padding: 32px;
+}
+
+.prescription-delete-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 20px;
+    border-radius: 50%;
+    color: #c03939;
+    background: #fff0f0;
+}
+
+.prescription-delete-modal h3 {
+    margin-bottom: 12px;
+    color: #142b3c;
+    font-size: 21px;
+}
+
+.prescription-delete-modal > p {
+    color: #64748b;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.prescription-confirm-delete-button {
+    color: #ffffff;
+    background: #c03939;
+    border: 1px solid #c03939;
+    transition: background 0.2s ease;
+}
+
+.prescription-confirm-delete-button:hover:not(:disabled) {
+    background: #a52f2f;
+    border-color: #a52f2f;
+}
+
+.prescription-confirm-delete-button:disabled,
+.prescription-modal-actions button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Animations */
+
+@keyframes prescriptionFadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes prescriptionModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Responsive */
+
+@media (max-width: 600px) {
+    .prescription-actions {
+        justify-content: stretch;
+    }
+
+    .prescription-actions button {
+        flex: 1;
+    }
+
+    .prescription-modal {
+        padding: 21px;
+        max-height: 90vh;
+    }
+
+    .prescription-details-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .prescription-modal-actions {
+        flex-direction: column-reverse;
+    }
+
+    .prescription-modal-actions button {
+        width: 100%;
+    }
+}
+
+@media (max-width: 400px) {
+    .prescription-actions {
+        flex-direction: column;
+    }
+
+    .prescription-actions button {
+        width: 100%;
+    }
+}
