@@ -328,18 +328,9 @@ Potential future enhancements include:
 - Additional dashboard statistics.
 - Improved appointment scheduling features.
 
-## 12. Author and Project Information
+---
 
-**Project Name:** NeuroClinic — Medical Clinic Management System
+## Author
 
-**Architecture:** MERN Stack
-
-**Frontend:** React and Vite
-
-**Backend:** Node.js and Express
-
-**Database:** MongoDB
-
-**Project Repository:** [GitHub — NeuroClinic](https://github.com/benameur21/NeuroClinic)
-
-**Project Type:** Academic Full-Stack Web Development Project
+**Islem Ben Ameur**  
+*Data Science & AI Engineer*
